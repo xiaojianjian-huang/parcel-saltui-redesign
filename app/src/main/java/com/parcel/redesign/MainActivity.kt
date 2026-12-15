@@ -1,9 +1,18 @@
 package com.parcel.redesign
 
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
+import com.parcel.redesign.data.*
+import com.parcel.redesign.util.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -42,7 +51,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        setContent { ParcelApp() }
+        setContent { ParcelApp(context = this) }
     }
 }
 
@@ -50,10 +59,38 @@ class MainActivity : ComponentActivity() {
 enum class AppThemeMode { LIGHT, DARK, SYSTEM }
 
 @Composable
-fun ParcelApp() {
-    var themeMode by remember { mutableStateOf(AppThemeMode.SYSTEM) }
-    var elderMode by remember { mutableStateOf(false) }
-    var sortMode by remember { mutableStateOf("默认排序") }
+fun ParcelApp(context: Context) {
+    var themeMode by remember {
+        mutableStateOf(when (Store.getStr(context, "theme", "SYSTEM")) {
+            "LIGHT" -> AppThemeMode.LIGHT; "DARK" -> AppThemeMode.DARK; else -> AppThemeMode.SYSTEM
+        })
+    }
+    var elderMode by remember { mutableStateOf(Store.getBool(context, "elder", false)) }
+    var sortMode by remember { mutableStateOf(Store.getStr(context, "sort", "默认排序")) }
+    var cabinet by remember { mutableStateOf(Store.getBool(context, "prefer_locker", true)) }
+    var slot by remember { mutableStateOf(Store.getBool(context, "show_compartment", true)) }
+    var keepTime by remember { mutableStateOf(Store.getBool(context, "show_stay", true)) }
+
+    var hasSmsPermission by remember {
+        mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.READ_SMS) == PackageManager.PERMISSION_GRANTED)
+    }
+    val permissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        hasSmsPermission = granted
+        Toast.makeText(context, if (granted) "已获得短信读取权限" else "未授权，将只显示手动添加的取件信息", Toast.LENGTH_SHORT).show()
+    }
+    LaunchedEffect(Unit) {
+        if (!hasSmsPermission) permissionLauncher.launch(Manifest.permission.READ_SMS)
+    }
+
+    // 真实数据：版本计数触发刷新
+    var dataVersion by remember { mutableIntStateOf(0) }
+    val result = remember(dataVersion, hasSmsPermission) {
+        Repository.loadProcessResult(context)
+    }
+    fun refresh() { dataVersion++ }
+    if (dataVersion == 0 && result.parcels.isNotEmpty()) { /* 初次加载完成 */ }
 
     val systemDark = isSystemInDarkTheme()
     val isDark = when (themeMode) {
@@ -72,18 +109,33 @@ fun ParcelApp() {
 
         Box(modifier = Modifier.fillMaxSize().background(colors.background)) {
             when (current) {
-                Screen.Home -> HomeScreen(nav = nav, baseText = baseText, subText = subText)
+                Screen.Home -> HomeScreen(
+                    nav = nav, context = context, baseText = baseText, subText = subText,
+                    result = result, sortMode = sortMode, showStay = keepTime,
+                    showCompartment = slot, showCabinet = cabinet, onRefresh = { refresh() }
+                )
                 Screen.Settings -> SettingsScreen(
-                    nav = nav,
-                    themeMode = themeMode, onThemeModeChange = { themeMode = it },
-                    sortMode = sortMode, onSortModeChange = { sortMode = it },
-                    elderMode = elderMode, onToggleElder = { elderMode = !elderMode },
+                    nav = nav, context = context,
+                    themeMode = themeMode, onThemeModeChange = {
+                        themeMode = it; Store.saveStr(context, "theme", it.name)
+                    },
+                    sortMode = sortMode, onSortModeChange = {
+                        sortMode = it; Store.saveStr(context, "sort", it)
+                    },
+                    elderMode = elderMode, onToggleElder = {
+                        elderMode = !elderMode; Store.saveBool(context, "elder", elderMode)
+                    },
+                    cabinet = cabinet, onCabinet = { cabinet = it; Store.saveBool(context, "prefer_locker", it) },
+                    slot = slot, onSlot = { slot = it; Store.saveBool(context, "show_compartment", it) },
+                    keepTime = keepTime, onKeepTime = { keepTime = it; Store.saveBool(context, "show_stay", it) },
+                    hasPermission = hasSmsPermission,
+                    onRequestPermission = { permissionLauncher.launch(Manifest.permission.READ_SMS) },
                     baseText = baseText, subText = subText
                 )
-                Screen.Add -> AddScreen(nav)
-                Screen.Sms -> SmsScreen(nav)
-                Screen.Rules -> RulesScreen(nav)
-                Screen.Address -> AddressScreen(nav)
+                Screen.Add -> AddScreen(nav, context, onSaved = { refresh() })
+                Screen.Sms -> SmsScreen(nav, result = result)
+                Screen.Rules -> RulesScreen(nav, context, onChanged = { refresh() })
+                Screen.Address -> AddressScreen(nav, context, result = result, onChanged = { refresh() })
                 Screen.About -> AboutScreen(nav)
             }
         }
@@ -99,29 +151,6 @@ class NavController {
     fun back() { current.value = Screen.Home }
 }
 
-/* ---------------- 数据 ---------------- */
-data class CodeItem(val num: String, val time: String, val picked: Boolean, val stay: String? = null)
-data class AddressGroup(val name: String, val codes: List<CodeItem>)
-
-val demoGroups = listOf(
-    AddressGroup("3号快递柜", listOf(
-        CodeItem("21645037", "02-22 14:30", false, "3 小时"),
-        CodeItem("56041959", "02-27 14:35", true),
-        CodeItem("64151208", "02-24 19:33", false, "1 小时"),
-        CodeItem("95941730", "02-22 14:12", true)
-    )),
-    AddressGroup("4号柜", listOf(
-        CodeItem("16913365", "02-27 22:28", true),
-        CodeItem("52602804", "02-24 19:29", false, "30 分钟")
-    )),
-    AddressGroup("5号柜", listOf(
-        CodeItem("57391017", "02-25 13:01", false, "2 小时")
-    )),
-    AddressGroup("1号柜", listOf(
-        CodeItem("44588456", "02-24 16:41", false, "4 小时")
-    ))
-)
-
 val qrOptions = listOf("拼多多取件码", "拼多多身份码", "淘宝身份码")
 val filterOptions = listOf("全部", "近 3 天", "近 7 天", "近 30 天", "仅未取件")
 
@@ -130,32 +159,47 @@ val filterOptions = listOf("全部", "近 3 天", "近 7 天", "近 30 天", "�
 @Composable
 fun HomeScreen(
     nav: NavController,
+    context: Context,
     baseText: androidx.compose.ui.unit.TextUnit,
-    subText: androidx.compose.ui.unit.TextUnit
+    subText: androidx.compose.ui.unit.TextUnit,
+    result: ProcessResult,
+    sortMode: String,
+    showStay: Boolean,
+    showCompartment: Boolean,
+    showCabinet: Boolean,
+    onRefresh: () -> Unit
 ) {
     val colors = SaltTheme.colors
     var showQr by remember { mutableStateOf(false) }
     var showFilter by remember { mutableStateOf(false) }
-    var filter by remember { mutableStateOf("全部") }
+    var filter by remember { mutableStateOf(Store.getStr(context, "filter", "全部")) }
     var qrChoice by remember { mutableStateOf("拼多多取件码") }
     val filterAnchor = rememberPopupMenuAnchor()
     val qrAnchor = rememberPopupMenuAnchor()
+
+    // 应用筛选 + 排序
+    var groups = result.parcels.map { p ->
+        var list = p.smsDataList.toList()
+        if (filter == "仅未取件") list = list.filterNot { it.isCompleted }
+        if (sortMode == "时间倒序") list = list.sortedByDescending { it.sms.timestamp }
+        p.copy(smsDataList = list.toMutableList())
+    }.filter { it.smsDataList.isNotEmpty() }
+    if (filter == "仅未取件") groups = groups.filter { it.num > 0 }
+
+    val pendingAll = result.parcels.sumOf { p -> p.smsDataList.count { !it.isCompleted } }
 
     Box(modifier = Modifier.fillMaxSize()) {
         Column(
             modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).statusBarsPadding()
         ) {
-            // 大标题 + 副标题（图标移到其下方）
             Column(modifier = Modifier.padding(start = SaltTheme.dimens.padding, end = SaltTheme.dimens.padding, top = 16.dp)) {
                 Text("取件码", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = colors.text)
-                val pending = demoGroups.sumOf { g -> g.codes.count { !it.picked } }
                 Text(
-                    "${demoGroups.size} 个地址 · $pending 条待取件 · 筛选：$filter",
+                    "${groups.size} 个地址 · $pendingAll 条待取件 · 筛选：$filter",
                     fontSize = subText, color = colors.subText, modifier = Modifier.padding(top = 6.dp)
                 )
             }
 
-            // 三个图标：左筛选，右二维码 + 设置（位于标题下方）
             Row(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = SaltTheme.dimens.padding, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -180,10 +224,14 @@ fun HomeScreen(
                 IconButton(icon = AppIcons.Settings, desc = "设置") { nav.go(Screen.Settings) }
             }
 
-            demoGroups.forEach { group ->
+            if (groups.isEmpty()) {
+                ItemOuterTip(text = "暂无取件码。授权短信读取权限后会自动解析取件短信，也可到「设置 → 添加取件信息」手动添加。")
+            }
+
+            groups.forEach { group ->
                 ScreenCard(modifier = Modifier.padding(horizontal = 0.dp)) {
                     Row(
-                        modifier = Modifier.fillMaxWidth().clickable { }
+                        modifier = Modifier.fillMaxWidth()
                             .padding(horizontal = SaltTheme.dimens.padding, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -192,33 +240,41 @@ fun HomeScreen(
                             contentAlignment = Alignment.Center
                         ) { Text("+", color = colors.text, fontSize = 18.sp) }
                         Spacer(modifier = Modifier.width(10.dp))
-                        Text(group.name, fontWeight = FontWeight.Bold, fontSize = baseText, color = colors.text, modifier = Modifier.weight(1f))
-                        Text("${group.codes.size}", fontSize = subText, color = colors.subText)
-                        Spacer(modifier = Modifier.width(10.dp))
-                        androidx.compose.material3.Icon(SaltIcons.Check, "标记已取件", tint = colors.subText, modifier = Modifier.size(22.dp))
+                        Text(group.address, fontWeight = FontWeight.Bold, fontSize = baseText, color = colors.text, modifier = Modifier.weight(1f))
+                        Text("${group.smsDataList.size}", fontSize = subText, color = colors.subText)
                     }
-                    val sorted = group.codes.sortedBy { it.picked }
-                    sorted.forEachIndexed { idx, code ->
+                    val sorted = group.smsDataList.sortedBy { it.isCompleted }
+                    sorted.forEachIndexed { idx, data ->
                         if (idx > 0) {
                             Box(modifier = Modifier.fillMaxWidth().padding(horizontal = SaltTheme.dimens.padding)
                                 .height(1.dp).background(colors.stroke))
                         }
                         Row(
-                            modifier = Modifier.fillMaxWidth().clickable { }
+                            modifier = Modifier.fillMaxWidth()
+                                .clickable {
+                                    Repository.toggleCompleted(context, data.sms)
+                                    Store.saveNote(context, data.sms.id, "")
+                                    onRefresh()
+                                }
                                 .padding(horizontal = SaltTheme.dimens.padding, vertical = 13.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(
-                                code.num, fontSize = 20.sp,
-                                fontWeight = if (code.picked) FontWeight.Medium else FontWeight.ExtraBold,
-                                color = if (code.picked) colors.subText else colors.text,
-                                textDecoration = if (code.picked) TextDecoration.LineThrough else null
-                            )
-                            Spacer(modifier = Modifier.weight(1f))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    formatCode(data.code), fontSize = 20.sp,
+                                    fontWeight = if (data.isCompleted) FontWeight.Medium else FontWeight.ExtraBold,
+                                    color = if (data.isCompleted) colors.subText else colors.text,
+                                    textDecoration = if (data.isCompleted) TextDecoration.LineThrough else null
+                                )
+                                if (showCompartment && data.compartmentNumber.isNotBlank()) {
+                                    Text("格口 ${data.compartmentNumber}", fontSize = subText, color = colors.subText)
+                                }
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
                             Column(horizontalAlignment = Alignment.End) {
-                                Text(code.time, fontSize = subText, color = colors.subText)
-                                if (!code.picked && code.stay != null) {
-                                    Text("已滞留 ${code.stay}", fontSize = 11.sp, color = colors.warning, modifier = Modifier.padding(top = 3.dp))
+                                Text(dateToString(data.sms.timestamp), fontSize = subText, color = colors.subText)
+                                if (!data.isCompleted && showStay) {
+                                    Text("已滞留 ${stayDuration(data.sms.timestamp)}", fontSize = 11.sp, color = colors.warning, modifier = Modifier.padding(top = 3.dp))
                                 }
                             }
                         }
@@ -228,7 +284,6 @@ fun HomeScreen(
             Spacer(modifier = Modifier.height(24.dp))
         }
 
-        // 首页筛选：迷你弹窗
         PopupActionMenu(
             expanded = showFilter,
             onDismissRequest = { showFilter = false },
@@ -238,22 +293,39 @@ fun HomeScreen(
                 radioItem(
                     text = { Text(opt, color = SaltTheme.colors.text) },
                     selected = filter == opt,
-                    onClick = { filter = opt; showFilter = false }
+                    onClick = {
+                        filter = opt
+                        Store.saveStr(context, "filter", opt)
+                        showFilter = false
+                        onRefresh()
+                    }
                 )
             }
         }
 
-        // 电商取件码：迷你弹窗（替换原底部 sheet）
+        // 电商取件码入口：迷你弹窗（跳转第三方 App）
         PopupActionMenu(
             expanded = showQr,
             onDismissRequest = { showQr = false },
             anchor = qrAnchor
         ) {
-            qrOptions.forEach { opt ->
+            val qrTargets = listOf("拼多多取件码" to "com.xunmeng.pinduoduo", "拼多多身份码" to "com.xunmeng.pinduoduo", "淘宝身份码" to "com.taobao.taobao")
+            qrTargets.indices.forEach { i ->
+                val label = qrTargets[i].first
+                val pkg = qrTargets[i].second
                 radioItem(
-                    text = { Text(opt, color = SaltTheme.colors.text) },
-                    selected = qrChoice == opt,
-                    onClick = { qrChoice = opt; showQr = false }
+                    text = { Text(label, color = SaltTheme.colors.text) },
+                    selected = qrChoice == label,
+                    onClick = {
+                        qrChoice = label; showQr = false
+                        try {
+                            val intent = context.packageManager.getLaunchIntentForPackage(pkg)
+                            if (intent != null) context.startActivity(intent)
+                            else Toast.makeText(context, "未安装 $pkg", Toast.LENGTH_SHORT).show()
+                        } catch (e: Exception) {
+                            Toast.makeText(context, "打开失败: ${e.message}", Toast.LENGTH_SHORT).show()
+                        }
+                    }
                 )
             }
         }
@@ -265,19 +337,25 @@ fun HomeScreen(
 @Composable
 fun SettingsScreen(
     nav: NavController,
+    context: Context,
     themeMode: AppThemeMode,
     onThemeModeChange: (AppThemeMode) -> Unit,
     sortMode: String,
     onSortModeChange: (String) -> Unit,
     elderMode: Boolean,
     onToggleElder: () -> Unit,
+    cabinet: Boolean,
+    onCabinet: (Boolean) -> Unit,
+    slot: Boolean,
+    onSlot: (Boolean) -> Unit,
+    keepTime: Boolean,
+    onKeepTime: (Boolean) -> Unit,
+    hasPermission: Boolean,
+    onRequestPermission: () -> Unit,
     baseText: androidx.compose.ui.unit.TextUnit,
     subText: androidx.compose.ui.unit.TextUnit
 ) {
     val colors = SaltTheme.colors
-    var cabinet by remember { mutableStateOf(true) }
-    var slot by remember { mutableStateOf(false) }
-    var keepTime by remember { mutableStateOf(true) }
     var ecomHome by remember { mutableStateOf(true) }
     var layout by remember { mutableStateOf("纵向布局") }
     var hide by remember { mutableStateOf("10 分钟后") }
@@ -305,8 +383,8 @@ fun SettingsScreen(
                         PopupMenuItem(onClick = { onThemeModeChange(mode); state.dismiss() }, selected = themeMode == mode, text = label)
                     }
                 }
-                ItemSwitcher(state = cabinet, onChange = { cabinet = it }, text = "优先显示柜号", sub = "地址栏优先显示快递柜编号，如「1号柜」")
-                ItemSwitcher(state = slot, onChange = { slot = it }, text = "格口显示", sub = "单独显示存放格口编号")
+                ItemSwitcher(state = cabinet, onChange = onCabinet, text = "优先显示柜号", sub = "地址栏优先显示快递柜编号，如「1号柜」")
+                ItemSwitcher(state = slot, onChange = onSlot, text = "格口显示", sub = "单独显示存放格口编号")
                 ItemDropdown(text = "地址显示方式", value = layout, sub = "取件码列表的排列方向") {
                     listOf("纵向布局", "横向布局").forEach { opt ->
                         PopupMenuItem(onClick = { layout = opt; state.dismiss() }, selected = layout == opt, text = opt)
@@ -323,12 +401,17 @@ fun SettingsScreen(
                         PopupMenuItem(onClick = { hide = opt; state.dismiss() }, selected = hide == opt, text = opt)
                     }
                 }
-                ItemSwitcher(state = keepTime, onChange = { keepTime = it }, text = "快件滞留时间", sub = "以小时为单位显示快件已到达时长")
+                ItemSwitcher(state = keepTime, onChange = onKeepTime, text = "快件滞留时间", sub = "以小时为单位显示快件已到达时长")
                 ItemSwitcher(state = elderMode, onChange = { onToggleElder() }, text = "长辈模式", sub = "放大字体、简化动画，方便长辈使用")
             }
 
             ItemOuterTitle(text = "来源与规则")
             ScreenCard {
+                Item(
+                    onClick = { if (!hasPermission) onRequestPermission() },
+                    text = if (hasPermission) "短信读取权限" else "开启短信读取权限",
+                    sub = if (hasPermission) "已授权 · 自动解析收件箱取件短信" else "未授权 · 点此授权后可自动解析取件短信"
+                )
                 Item(onClick = { nav.go(Screen.Add) }, text = "添加取件信息", sub = "粘贴短信，自动解析取件码与地址")
                 Item(onClick = { nav.go(Screen.Sms) }, text = "短信识别记录", sub = "查看解析成功与失败的短信")
                 Item(onClick = { nav.go(Screen.Rules) }, text = "规则列表", sub = "添加解析规则、管理忽略关键词")
@@ -346,7 +429,7 @@ fun SettingsScreen(
             ItemOuterTitle(text = "关于")
             ScreenCard {
                 Item(onClick = { nav.go(Screen.Sms) }, text = "运行日志", sub = "查看解析与运行记录")
-                Item(onClick = { nav.go(Screen.About) }, text = "项目简介", sub = "版本 1.0.71 · 免费开源无广告")
+                Item(onClick = { nav.go(Screen.About) }, text = "项目简介", sub = "版本 1.0 功能版 · 免费开源无广告")
             }
             Spacer(modifier = Modifier.height(24.dp))
         }
@@ -374,13 +457,15 @@ fun SubPage(title: String, nav: NavController, actions: (@Composable () -> Unit)
 /* ---------------- 二级页：添加取件信息 ---------------- */
 @OptIn(UnstableSaltUiApi::class)
 @Composable
-fun AddScreen(nav: NavController) {
+fun AddScreen(nav: NavController, context: Context, onSaved: () -> Unit) {
     val colors = SaltTheme.colors
     var sms by remember { mutableStateOf(TextFieldValue("")) }
-    val codeMatch = Regex("(\\d{4,}[-—]?\\d*)").find(sms.text)
-    val parsedCode = codeMatch?.value ?: "—"
-    val parsedAddr = if (sms.text.contains("快递柜")) "快递柜" else if (sms.text.contains("驿站")) "驿站" else "—"
     var saved by remember { mutableStateOf(false) }
+
+    val parser = remember { Repository.buildParser(context) }
+    val parseResult = remember(sms.text) { if (sms.text.isNotBlank()) parser.parseSms(sms.text) else null }
+    val parsedCode = parseResult?.code?.takeIf { it.isNotBlank() } ?: "—"
+    val parsedAddr = parseResult?.address?.takeIf { it.isNotBlank() } ?: "—"
 
     SubPage("添加取件信息", nav) {
         ItemOuterTip(text = "粘贴取件短信后，实时查看解析结果，确认无误再保存。")
@@ -399,10 +484,14 @@ fun AddScreen(nav: NavController) {
                 )
             )
         }
-        ItemOuterTitle(text = "解析结果（可手动修改）")
+        ItemOuterTitle(text = "解析结果（实时）")
         ScreenCard {
             ItemValue(text = "取件码", sub = parsedCode)
             ItemValue(text = "取件地址", sub = parsedAddr)
+            ItemValue(text = "柜号 / 格口", sub = listOfNotNull(
+                parseResult?.lockerNumber?.takeIf { it.isNotBlank() },
+                parseResult?.compartmentNumber?.takeIf { it.isNotBlank() }
+            ).joinToString(" / ").ifBlank { "—" })
         }
         Spacer(modifier = Modifier.height(16.dp))
         Row(modifier = Modifier.fillMaxWidth().padding(horizontal = SaltTheme.dimens.padding), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -413,7 +502,20 @@ fun AddScreen(nav: NavController) {
             ) { Text("取消", color = colors.text, fontSize = 16.sp) }
             Box(
                 modifier = Modifier.weight(1f).height(48.dp).clip(RoundedCornerShape(16.dp))
-                    .background(if (saved) colors.subBackground else colors.highlight).clickable { if (sms.text.isNotBlank()) { saved = true } },
+                    .background(if (saved) colors.subBackground else colors.highlight)
+                    .clickable {
+                        if (parseResult?.success == true && !saved) {
+                            Store.addCustomSms(
+                                context,
+                                SmsModelJson("custom_${System.currentTimeMillis()}", sms.text.trim(), System.currentTimeMillis())
+                            )
+                            Store.addLog(context, "手动添加取件码: ${parseResult.code}")
+                            saved = true
+                            onSaved()
+                        } else if (sms.text.isNotBlank() && parseResult?.success != true) {
+                            Toast.makeText(context, "未能解析出取件码与地址，请检查短信内容", Toast.LENGTH_SHORT).show()
+                        }
+                    },
                 contentAlignment = Alignment.Center
             ) { Text(if (saved) "已保存 ✓" else "保存", color = if (saved) colors.text else Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold) }
         }
@@ -424,24 +526,15 @@ fun AddScreen(nav: NavController) {
 /* ---------------- 二级页：短信识别记录 ---------------- */
 @OptIn(UnstableSaltUiApi::class)
 @Composable
-fun SmsScreen(nav: NavController) {
+fun SmsScreen(nav: NavController, context: Context? = null, result: ProcessResult) {
     val colors = SaltTheme.colors
     var tab by remember { mutableStateOf(0) }
-    val okList = listOf(
-        "【菜鸟驿站】取件码 5-3-8021，3号快递柜" to "今天 14:30",
-        "【丰巢】取件码 56041959，4号柜" to "昨天 19:35",
-        "【菜鸟驿站】取件码 64151208，3号快递柜" to "02-24 19:33"
-    )
-    val badList = listOf(
-        "【营销活动】全场五折，快来抢购" to "今天 10:12",
-        "【验证码】您的验证码为 8823" to "昨天 08:20"
-    )
     SubPage("短信识别记录", nav) {
         Row(modifier = Modifier.fillMaxWidth().padding(horizontal = SaltTheme.dimens.padding, vertical = 12.dp)) {
-            listOf("解析成功 12", "解析失败 2").forEachIndexed { idx, label ->
+            listOf("解析成功 ${result.successful.size}", "解析失败 ${result.failed.size}").forEachIndexed { idx, label ->
                 Box(
                     modifier = Modifier.weight(1f).height(40.dp)
-                        .clip(RoundedCornerShape(if (idx == 0) 12.dp else 12.dp))
+                        .clip(RoundedCornerShape(12.dp))
                         .background(if (tab == idx) colors.highlight else colors.subBackground)
                         .clickable { tab = idx },
                     contentAlignment = Alignment.Center
@@ -450,14 +543,35 @@ fun SmsScreen(nav: NavController) {
                 }
             }
         }
-        val list = if (tab == 0) okList else badList
-        ItemOuterTitle(text = if (tab == 0) "成功解析" else "未能解析")
-        ScreenCard {
-            list.forEachIndexed { idx, (text, time) ->
-                if (idx > 0) Box(modifier = Modifier.fillMaxWidth().padding(horizontal = SaltTheme.dimens.padding).height(1.dp).background(colors.stroke))
-                Column(modifier = Modifier.fillMaxWidth().padding(horizontal = SaltTheme.dimens.padding, vertical = 12.dp)) {
-                    Text(text, fontSize = 14.sp, color = colors.text, maxLines = 2)
-                    Text(time, fontSize = 12.sp, color = colors.subText, modifier = Modifier.padding(top = 4.dp))
+        if (tab == 0) {
+            ItemOuterTitle(text = "成功解析")
+            ScreenCard {
+                val seen = mutableSetOf<String>()
+                val items = result.successful.filter { seen.add(it.sms.id) }.take(30)
+                if (items.isEmpty()) {
+                    Item(onClick = {}, text = "暂无记录", sub = "授权短信权限后会自动解析取件短信")
+                }
+                items.forEachIndexed { idx, d ->
+                    if (idx > 0) Box(modifier = Modifier.fillMaxWidth().padding(horizontal = SaltTheme.dimens.padding).height(1.dp).background(colors.stroke))
+                    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = SaltTheme.dimens.padding, vertical = 12.dp)) {
+                        Text(d.sms.body, fontSize = 14.sp, color = colors.text, maxLines = 2)
+                        Text("${d.address} · ${d.code} · ${dateToString(d.sms.timestamp)}", fontSize = 12.sp, color = colors.subText, modifier = Modifier.padding(top = 4.dp))
+                    }
+                }
+            }
+        } else {
+            ItemOuterTitle(text = "未能解析")
+            ScreenCard {
+                val items = result.failed.take(30)
+                if (items.isEmpty()) {
+                    Item(onClick = {}, text = "暂无记录", sub = "所有短信都已成功解析")
+                }
+                items.forEachIndexed { idx, sms ->
+                    if (idx > 0) Box(modifier = Modifier.fillMaxWidth().padding(horizontal = SaltTheme.dimens.padding).height(1.dp).background(colors.stroke))
+                    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = SaltTheme.dimens.padding, vertical = 12.dp)) {
+                        Text(sms.body, fontSize = 14.sp, color = colors.text, maxLines = 2)
+                        Text(dateToString(sms.timestamp), fontSize = 12.sp, color = colors.subText, modifier = Modifier.padding(top = 4.dp))
+                    }
                 }
             }
         }
@@ -468,35 +582,82 @@ fun SmsScreen(nav: NavController) {
 /* ---------------- 二级页：规则列表 ---------------- */
 @OptIn(UnstableSaltUiApi::class)
 @Composable
-fun RulesScreen(nav: NavController) {
+fun RulesScreen(nav: NavController, context: Context, onChanged: () -> Unit) {
     val colors = SaltTheme.colors
-    var r1 by remember { mutableStateOf(true) }
-    var r2 by remember { mutableStateOf(true) }
-    var r3 by remember { mutableStateOf(true) }
+    var preferLocker by remember { mutableStateOf(Store.getBool(context, "prefer_locker", true)) }
     var keyword by remember { mutableStateOf(TextFieldValue("")) }
-    var keywords by remember { mutableStateOf(listOf("营销活动")) }
+    var keywords by remember { mutableStateOf(Store.getSet(context, "ignoreKeywords").toList().sorted()) }
+    var codeKeyword by remember { mutableStateOf(TextFieldValue("")) }
+
     SubPage("规则列表", nav) {
-        ItemOuterTitle(text = "我的规则")
+        ItemOuterTip(text = "内置规则可解析常见快递柜、驿站取件短信；忽略关键词命中后将跳过该短信。")
+        ItemOuterTitle(text = "内置规则开关")
         ScreenCard {
-            ItemSwitcher(state = r1, onChange = { r1 = it }, text = "取件码纯数字（8 位）", sub = "匹配「取件码 12345678」")
-            ItemSwitcher(state = r2, onChange = { r2 = it }, text = "柜号-格口格式", sub = "匹配「5-3-8021」")
-            ItemSwitcher(state = r3, onChange = { r3 = it }, text = "拼多多身份码", sub = "匹配拼多多取件通知")
+            ItemSwitcher(
+                state = preferLocker,
+                onChange = {
+                    preferLocker = it
+                    Store.saveBool(context, "prefer_locker", it)
+                    onChanged()
+                },
+                text = "优先匹配快递柜地址",
+                sub = "优先把「N号柜」识别为取件地址"
+            )
         }
         ItemOuterTitle(text = "忽略关键词")
         ScreenCard {
-            keywords.forEach { Item(onClick = {}, text = it, sub = "含该关键词的短信不解析") }
+            if (keywords.isEmpty()) {
+                Item(onClick = {}, text = "暂无忽略关键词", sub = null)
+            }
+            keywords.forEach {
+                Item(onClick = {
+                    Store.removeFromSet(context, "ignoreKeywords", it)
+                    keywords = Store.getSet(context, "ignoreKeywords").toList().sorted()
+                    onChanged()
+                }, text = it, sub = "点击删除 · 含该词的短信不解析")
+            }
             TextField(
                 value = keyword, onValueChange = { keyword = it },
                 modifier = Modifier.fillMaxWidth().padding(horizontal = SaltTheme.dimens.padding, vertical = 8.dp),
                 singleLine = true,
-                placeholder = { Text("输入关键词后点右侧添加", color = colors.subText, fontSize = 14.sp) },
+                placeholder = { Text("如「营销活动」，输入后点下方添加", color = colors.subText, fontSize = 14.sp) },
                 colors = TextFieldDefaults.colors(
                     focusedContainerColor = colors.subBackground, unfocusedContainerColor = colors.subBackground,
                     focusedTextColor = colors.text, unfocusedTextColor = colors.text,
                     cursorColor = colors.highlight, focusedIndicatorColor = colors.highlight, unfocusedIndicatorColor = colors.stroke
                 )
             )
-            Item(onClick = { if (keyword.text.isNotBlank()) { keywords = keywords + keyword.text; keyword = TextFieldValue("") } }, text = "＋ 添加关键词", sub = null)
+            Item(onClick = {
+                if (keyword.text.isNotBlank()) {
+                    Store.addToSet(context, "ignoreKeywords", keyword.text.trim())
+                    keywords = Store.getSet(context, "ignoreKeywords").toList().sorted()
+                    keyword = TextFieldValue("")
+                    onChanged()
+                }
+            }, text = "＋ 添加关键词", sub = null)
+        }
+        ItemOuterTitle(text = "自定义取件码关键词")
+        ScreenCard {
+            ItemOuterTip(text = "当内置规则识别不出时，可添加短信里的关键词（如「取件口令」）辅助解析。")
+            TextField(
+                value = codeKeyword, onValueChange = { codeKeyword = it },
+                modifier = Modifier.fillMaxWidth().padding(horizontal = SaltTheme.dimens.padding, vertical = 8.dp),
+                singleLine = true,
+                placeholder = { Text("输入自定义关键词", color = colors.subText, fontSize = 14.sp) },
+                colors = TextFieldDefaults.colors(
+                    focusedContainerColor = colors.subBackground, unfocusedContainerColor = colors.subBackground,
+                    focusedTextColor = colors.text, unfocusedTextColor = colors.text,
+                    cursorColor = colors.highlight, focusedIndicatorColor = colors.highlight, unfocusedIndicatorColor = colors.stroke
+                )
+            )
+            Item(onClick = {
+                if (codeKeyword.text.isNotBlank()) {
+                    Store.addToSet(context, "codeKeyword", codeKeyword.text.trim())
+                    codeKeyword = TextFieldValue("")
+                    Toast.makeText(context, "已添加关键词", Toast.LENGTH_SHORT).show()
+                    onChanged()
+                }
+            }, text = "＋ 添加关键词", sub = null)
         }
         Spacer(modifier = Modifier.height(24.dp))
     }
@@ -505,20 +666,56 @@ fun RulesScreen(nav: NavController) {
 /* ---------------- 二级页：地址显示自定义 ---------------- */
 @OptIn(UnstableSaltUiApi::class)
 @Composable
-fun AddressScreen(nav: NavController) {
+fun AddressScreen(nav: NavController, context: Context, result: ProcessResult, onChanged: () -> Unit) {
     val colors = SaltTheme.colors
+    var mappingTarget by remember { mutableStateOf<String?>(null) }
+    var tagInput by remember { mutableStateOf(TextFieldValue("")) }
+
+    // 所有出现的原始地址
+    val allAddresses = remember(result) {
+        result.successful.map { it.address }.distinct().sorted()
+    }
+    val mappings = remember { Store.getAddressMappings(context).toMutableMap() }
+
     SubPage("地址显示自定义", nav) {
-        ItemOuterTip(text = "重命名地址，或把多个地址归入同一标签统一显示。")
+        ItemOuterTip(text = "给地址起一个易记的标签，多个地址填同一标签即可合并显示。")
         ItemOuterTitle(text = "地址列表")
         ScreenCard {
-            Item(onClick = {}, text = "3号快递柜", sub = "2 条取件码")
-            Item(onClick = {}, text = "4号柜", sub = "1 条取件码")
-            Item(onClick = {}, text = "5号柜", sub = "1 条取件码")
-            Item(onClick = {}, text = "1号柜", sub = "1 条取件码")
+            if (allAddresses.isEmpty()) {
+                Item(onClick = {}, text = "暂无地址", sub = "解析出取件码后会显示在这里")
+            }
+            allAddresses.forEach { addr ->
+                val tag = mappings[addr]
+                Item(
+                    onClick = { mappingTarget = addr; tagInput = TextFieldValue(tag ?: "") },
+                    text = addr,
+                    sub = if (tag.isNullOrBlank()) "点击设置显示标签" else "显示为：$tag（点击修改）"
+                )
+            }
         }
-        ItemOuterTitle(text = "合并地址")
-        ScreenCard {
-            Item(onClick = {}, text = "合并为「小区驿站」", sub = "将 5号柜、1号柜 归入同一标签")
+
+        if (mappingTarget != null) {
+            ItemOuterTitle(text = "为「$mappingTarget」设置标签")
+            ScreenCard {
+                TextField(
+                    value = tagInput, onValueChange = { tagInput = it },
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = SaltTheme.dimens.padding, vertical = 8.dp),
+                    singleLine = true,
+                    placeholder = { Text("输入显示名称，留空则恢复原地址", color = colors.subText, fontSize = 14.sp) },
+                    colors = TextFieldDefaults.colors(
+                        focusedContainerColor = colors.subBackground, unfocusedContainerColor = colors.subBackground,
+                        focusedTextColor = colors.text, unfocusedTextColor = colors.text,
+                        cursorColor = colors.highlight, focusedIndicatorColor = colors.highlight, unfocusedIndicatorColor = colors.stroke
+                    )
+                )
+                Item(onClick = {
+                    val t = tagInput.text.trim()
+                    if (t.isBlank()) Store.removeAddressMapping(context, mappingTarget!!)
+                    else Store.saveAddressMapping(context, mappingTarget!!, t)
+                    mappingTarget = null
+                    onChanged()
+                }, text = "保存标签", sub = null)
+            }
         }
         Spacer(modifier = Modifier.height(24.dp))
     }
@@ -535,7 +732,7 @@ fun AboutScreen(nav: NavController) {
                 androidx.compose.material3.Icon(AppIcons.QrCode, "Parcel", tint = Color.White, modifier = Modifier.size(44.dp))
             }
             Text("Parcel 取件码", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = colors.text, modifier = Modifier.padding(top = 14.dp))
-            Text("v1.0.71", fontSize = 12.sp, color = colors.subText, modifier = Modifier.padding(top = 4.dp))
+            Text("v1.0 功能版", fontSize = 12.sp, color = colors.subText, modifier = Modifier.padding(top = 4.dp))
         }
         ItemOuterTitle(text = "项目信息")
         ScreenCard {

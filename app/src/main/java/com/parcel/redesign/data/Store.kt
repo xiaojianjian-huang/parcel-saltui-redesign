@@ -1,0 +1,149 @@
+package com.parcel.redesign.data
+
+import android.content.Context
+import org.json.JSONArray
+import org.json.JSONObject
+
+/**
+ * 本地持久化 —— 移植自原项目 save_data.kt，改用 Android 内置 org.json，
+ * 避免引入 kotlinx-serialization 插件，降低构建复杂度。
+ */
+object Store {
+    private const val PREFS = "parcel_design_prefs"
+    private fun sp(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    // ---------- 字符串集合 ----------
+    fun getSet(ctx: Context, key: String): MutableSet<String> =
+        sp(ctx).getStringSet(key, emptySet())?.toMutableSet() ?: mutableSetOf()
+
+    fun saveSet(ctx: Context, key: String, set: Set<String>) {
+        sp(ctx).edit().putStringSet(key, set).apply()
+    }
+
+    fun addToSet(ctx: Context, key: String, value: String) {
+        val s = getSet(ctx, key); s.add(value); saveSet(ctx, key, s)
+    }
+
+    fun removeFromSet(ctx: Context, key: String, value: String) {
+        val s = getSet(ctx, key); s.remove(value); saveSet(ctx, key, s)
+    }
+
+    // ---------- 布尔 / 字符串 ----------
+    fun getBool(ctx: Context, key: String, def: Boolean = false): Boolean =
+        sp(ctx).getBoolean(key, def)
+
+    fun saveBool(ctx: Context, key: String, value: Boolean) {
+        sp(ctx).edit().putBoolean(key, value).apply()
+    }
+
+    fun getStr(ctx: Context, key: String, def: String = ""): String =
+        sp(ctx).getString(key, def) ?: def
+
+    fun saveStr(ctx: Context, key: String, value: String) {
+        sp(ctx).edit().putString(key, value).apply()
+    }
+
+    // ---------- 自定义短信列表（JSON） ----------
+    fun getCustomSms(ctx: Context): List<SmsModelJson> {
+        val raw = getStr(ctx, "custom_sms", "[]")
+        return try {
+            val arr = JSONArray(raw)
+            (0 until arr.length()).map { i ->
+                val o = arr.getJSONObject(i)
+                SmsModelJson(o.getString("id"), o.getString("body"), o.getLong("timestamp"))
+            }
+        } catch (e: Exception) { emptyList() }
+    }
+
+    fun addCustomSms(ctx: Context, sms: SmsModelJson) {
+        val list = getCustomSms(ctx).toMutableList()
+        list.add(sms)
+        val arr = JSONArray()
+        list.forEach {
+            arr.put(JSONObject().apply {
+                put("id", it.id); put("body", it.body); put("timestamp", it.timestamp)
+            })
+        }
+        saveStr(ctx, "custom_sms", arr.toString())
+    }
+
+    fun removeCustomSms(ctx: Context, id: String) {
+        val list = getCustomSms(ctx).filterNot { it.id == id }
+        val arr = JSONArray()
+        list.forEach {
+            arr.put(JSONObject().apply {
+                put("id", it.id); put("body", it.body); put("timestamp", it.timestamp)
+            })
+        }
+        saveStr(ctx, "custom_sms", arr.toString())
+    }
+
+    // ---------- 地址归类映射（JSON） ----------
+    fun getAddressMappings(ctx: Context): Map<String, String> {
+        val raw = getStr(ctx, "address_mappings", "{}")
+        return try {
+            val o = JSONObject(raw)
+            val map = mutableMapOf<String, String>()
+            o.keys().forEach { key -> map[key] = o.getString(key) }
+            map
+        } catch (e: Exception) { emptyMap() }
+    }
+
+    fun saveAddressMapping(ctx: Context, original: String, tag: String) {
+        val map = getAddressMappings(ctx).toMutableMap()
+        map[original] = tag
+        val o = JSONObject()
+        map.forEach { (k, v) -> o.put(k, v) }
+        saveStr(ctx, "address_mappings", o.toString())
+    }
+
+    fun removeAddressMapping(ctx: Context, original: String) {
+        val map = getAddressMappings(ctx).toMutableMap()
+        map.remove(original)
+        val o = JSONObject()
+        map.forEach { (k, v) -> o.put(k, v) }
+        saveStr(ctx, "address_mappings", o.toString())
+    }
+
+    // ---------- 取件码备注（JSON） ----------
+    fun getNotes(ctx: Context): Map<String, String> = getAddressMappings(ctx).let {
+        val raw = getStr(ctx, "code_notes", "{}")
+        try {
+            val o = JSONObject(raw); val map = mutableMapOf<String, String>()
+            o.keys().forEach { key -> map[key] = o.getString(key) }; map
+        } catch (e: Exception) { emptyMap() }
+    }
+
+    fun saveNote(ctx: Context, id: String, note: String) {
+        val raw = getStr(ctx, "code_notes", "{}")
+        val o = try { JSONObject(raw) } catch (e: Exception) { JSONObject() }
+        if (note.isBlank()) o.remove(id) else o.put(id, note.take(9))
+        saveStr(ctx, "code_notes", o.toString())
+    }
+
+    // ---------- 运行日志 ----------
+    fun addLog(ctx: Context, text: String) {
+        val raw = getStr(ctx, "logs", "[]")
+        val arr = try { JSONArray(raw) } catch (e: Exception) { JSONArray() }
+        arr.put(JSONObject().apply {
+            put("t", System.currentTimeMillis()); put("text", text)
+        })
+        while (arr.length() > 300) arr.remove(0)
+        saveStr(ctx, "logs", arr.toString())
+    }
+
+    fun getLogs(ctx: Context): List<Pair<Long, String>> {
+        val raw = getStr(ctx, "logs", "[]")
+        return try {
+            val arr = JSONArray(raw)
+            (0 until arr.length()).map { i ->
+                val o = arr.getJSONObject(i)
+                o.getLong("t") to o.getString("text")
+            }.reversed()
+        } catch (e: Exception) { emptyList() }
+    }
+
+    fun clearLogs(ctx: Context) = saveStr(ctx, "logs", "[]")
+}
+
+data class SmsModelJson(val id: String, val body: String, val timestamp: Long)
