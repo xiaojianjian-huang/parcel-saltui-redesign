@@ -21,11 +21,15 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import kotlinx.coroutines.launch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -42,6 +46,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.moriafly.salt.ui.*
+import com.moriafly.salt.ui.dialog.InputDialog
 import com.moriafly.salt.ui.popup.PopupActionMenu
 import com.moriafly.salt.ui.popup.PopupMenuItem
 import com.moriafly.salt.ui.popup.popupMenuAnchor
@@ -76,7 +81,10 @@ class MainActivity : ComponentActivity() {
 fun ParcelApp(context: Context, goAddState: MutableState<Boolean> = mutableStateOf(false)) {
     // 所有偏好统一在本层持有并持久化，保证二级页修改后首页立即生效
     var elderMode by remember { mutableStateOf(Store.getBool(context, "elder", false)) }
-    var sortMode by remember { mutableStateOf(Store.getStr(context, "sort", "默认排序")) }
+    // 兼容旧数据：旧版本默认值为「默认排序」，现统一为「名称顺序」
+    var sortMode by remember {
+        mutableStateOf(Store.getStr(context, "sort", "名称顺序").let { if (it == "默认排序") "名称顺序" else it })
+    }
     var cabinet by remember { mutableStateOf(Store.getBool(context, "prefer_locker", true)) }
     var slot by remember { mutableStateOf(Store.getBool(context, "show_compartment", true)) }
     var keepTime by remember { mutableStateOf(Store.getBool(context, "show_stay", true)) }
@@ -184,7 +192,7 @@ fun ParcelApp(context: Context, goAddState: MutableState<Boolean> = mutableState
                     elderMode = elderMode, onToggleElder = {
                         elderMode = !elderMode; Store.saveBool(context, "elder", elderMode)
                     },
-                    cabinet = cabinet, onCabinet = { cabinet = it; Store.saveBool(context, "prefer_locker", it) },
+                    cabinet = cabinet, onCabinet = { cabinet = it; Store.saveBool(context, "prefer_locker", it); refresh() },
                     slot = slot, onSlot = { slot = it; Store.saveBool(context, "show_compartment", it) },
                     keepTime = keepTime, onKeepTime = { keepTime = it; Store.saveBool(context, "show_stay", it) },
                     ecomHome = ecomHome, onEcomHome = { ecomHome = it; Store.saveBool(context, "ecom_home", it) },
@@ -351,17 +359,8 @@ fun HomeScreen(
             }
 
             // 可滚动列表：地址卡片区域
-            Column(modifier = Modifier.fillMaxSize().weight(1f).verticalScroll(rememberScrollState())) {
-            if (groups.isEmpty()) {
-                ItemOuterTip(text = "暂无取件码。授权短信读取权限后会自动解析取件短信，也可到「设置 → 添加取件信息」手动添加。")
-                ScreenCard {
-                    Item(onClick = { permissionLauncher.launch(Manifest.permission.READ_SMS) },
-                        text = "开启短信读取权限", sub = "点此授权后自动解析收件箱取件短信")
-                    Item(onClick = { nav.go(Screen.Add) }, text = "手动添加取件信息", sub = "粘贴短信，自动解析取件码与地址")
-                }
-            }
-
-            groups.forEach { group ->
+            // 单个地址卡片：纵向布局与横向分页共用，捕获首页的局部状态
+            val addressCard: @Composable (group: com.parcel.redesign.data.ParcelData) -> Unit = { group ->
                 ScreenCard(modifier = Modifier.padding(horizontal = 0.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth()
@@ -387,8 +386,8 @@ fun HomeScreen(
                         // 未取件数量：字号与地址文字一致，保持灰色 subText
                         Text("$pendingCount", fontSize = baseText, color = colors.subText)
                         Spacer(modifier = Modifier.width(12.dp))
-                        // 最右侧勾选：一键全取该地址所有未取件快递；方案B固定 26dp（老年模式同比放大）
-                        val checkSize = (baseText.value / 16f * 26f).dp
+                        // 最右侧勾选：一键全取该地址所有未取件快递；固定 24dp（老年模式同比放大）
+                        val checkSize = (baseText.value / 16f * 24f).dp
                         Box(
                             modifier = Modifier.size(checkSize + 8.dp).clip(RoundedCornerShape(50))
                                 .clickable {
@@ -416,8 +415,9 @@ fun HomeScreen(
                                 .height(1.dp).background(colors.stroke))
                         }
                         // 取件码下方的「位置附文本」：柜号 + 格口，统一在取件码正下方标注
+                        // 对齐原项目：优先显示柜机号开启时柜号已用作地址，此处不再重复；关闭时才在码下方标注柜号
                         val locationNotes = mutableListOf<String>()
-                        if (showCabinet && data.lockerNumber.isNotBlank()) locationNotes.add("${data.lockerNumber}号柜")
+                        if (!showCabinet && data.lockerNumber.isNotBlank()) locationNotes.add("${data.lockerNumber}号柜")
                         if (showCompartment && data.compartmentNumber.isNotBlank()) locationNotes.add("格口 ${data.compartmentNumber}")
                         val note = Store.getNotes(context)[data.sms.id].orEmpty()
                         Row(
@@ -468,7 +468,58 @@ fun HomeScreen(
                     }
                 }
             }
-            Spacer(modifier = Modifier.height(24.dp))
+
+            if (layoutMode == "横向布局" && groups.isNotEmpty()) {
+                // 横向布局：顶部地址标签（左右可滑动）+ HorizontalPager 按地址分页，对齐原项目「横向地址」
+                val pagerState = rememberPagerState(pageCount = { groups.size })
+                val pagerScope = rememberCoroutineScope()
+                // 地址数量变化后防止当前页越界导致崩溃
+                LaunchedEffect(groups.size) {
+                    if (pagerState.currentPage >= groups.size) pagerState.scrollToPage(0)
+                }
+                Column(modifier = Modifier.fillMaxSize().weight(1f)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+                            .padding(horizontal = SaltTheme.dimens.padding, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        groups.forEachIndexed { i, g ->
+                            val selected = pagerState.currentPage == i
+                            Text(
+                                g.address,
+                                fontSize = baseText,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                color = if (selected) colors.highlight else colors.subText,
+                                modifier = Modifier.clickable {
+                                    pagerScope.launch { pagerState.animateScrollToPage(i) }
+                                }.padding(horizontal = 12.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+                    HorizontalPager(
+                        state = pagerState,
+                        modifier = Modifier.fillMaxWidth().weight(1f)
+                    ) { page ->
+                        Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                            addressCard(groups[page])
+                            Spacer(modifier = Modifier.height(24.dp))
+                        }
+                    }
+                }
+            } else {
+                // 纵向布局：所有地址卡片依次上下排列（默认）
+                Column(modifier = Modifier.fillMaxSize().weight(1f).verticalScroll(rememberScrollState())) {
+                    if (groups.isEmpty()) {
+                        ItemOuterTip(text = "暂无取件码。授权短信读取权限后会自动解析取件短信，也可到「设置 → 添加取件信息」手动添加。")
+                        ScreenCard {
+                            Item(onClick = { permissionLauncher.launch(Manifest.permission.READ_SMS) },
+                                text = "开启短信读取权限", sub = "点此授权后自动解析收件箱取件短信")
+                            Item(onClick = { nav.go(Screen.Add) }, text = "手动添加取件信息", sub = "粘贴短信，自动解析取件码与地址")
+                        }
+                    }
+                    groups.forEach { addressCard(it) }
+                    Spacer(modifier = Modifier.height(24.dp))
+                }
             }
         }
 
@@ -590,8 +641,8 @@ fun SettingsScreen(
                     }
                 }
                 Item(onClick = { nav.go(Screen.Address) }, text = "自定义显示地址", sub = "重命名地址，合并相同地址的取件码")
-                ItemDropdown(text = "取件码排序方式", value = sortMode, sub = "首页取件码的排列顺序") {
-                    listOf("默认排序", "时间倒序").forEach { opt ->
+                ItemDropdown(text = "取件码排列方式", value = sortMode, sub = "首页取件码的排列顺序") {
+                    listOf("名称顺序", "时间倒序").forEach { opt ->
                         PopupMenuItem(onClick = { onSortModeChange(opt); state.dismiss() }, selected = sortMode == opt, text = opt)
                     }
                 }
@@ -961,23 +1012,29 @@ fun AddressScreen(nav: NavController, context: Context, result: ProcessResult, o
                 Item(
                     onClick = { mappingTarget = addr; tagInput = tag ?: "" },
                     text = addr,
-                    sub = if (tag.isNullOrBlank()) "点击设置显示标签" else "显示为：$tag（点击修改）"
+                    sub = if (tag.isNullOrBlank()) "点击设置显示名称" else "显示为：$tag（点击修改）"
                 )
             }
         }
 
+        // 点击地址弹出输入框，与首页备注弹窗同为 SaltUI 官方 InputDialog
         if (mappingTarget != null) {
-            ItemOuterTitle(text = "为「$mappingTarget」设置标签")
-            ScreenCard {
-                ItemEdit(text = tagInput, onChange = { tagInput = it }, hint = "输入显示名称，留空则恢复原地址")
-                Item(onClick = {
+            InputDialog(
+                onDismissRequest = { mappingTarget = null },
+                onConfirm = {
                     val t = tagInput.trim()
                     if (t.isBlank()) Store.removeAddressMapping(context, mappingTarget!!)
                     else Store.saveAddressMapping(context, mappingTarget!!, t)
                     mappingTarget = null
                     onChanged()
-                }, text = "保存标签", sub = null)
-            }
+                },
+                onChange = { tagInput = it },
+                title = "为「$mappingTarget」设置显示名称",
+                text = tagInput,
+                hint = "留空则恢复原地址",
+                cancelText = "取消",
+                confirmText = "保存"
+            )
         }
         Spacer(modifier = Modifier.height(24.dp))
     }

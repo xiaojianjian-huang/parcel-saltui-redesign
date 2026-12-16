@@ -14,8 +14,8 @@ android {
         applicationId = "com.parcel.redesign"
         minSdk = 24
         targetSdk = 37
-        versionCode = 11
-        versionName = "2.7-ui-freeze-rules"
+        versionCode = 12
+        versionName = "2.8-layout-features"
     }
 
     compileOptions {
