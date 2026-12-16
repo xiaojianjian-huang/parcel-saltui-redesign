@@ -6,7 +6,9 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.util.Log
+import android.util.TypedValue
 import android.widget.RemoteViews
+import androidx.core.content.ContextCompat
 import com.parcel.redesign.MainActivity
 import com.parcel.redesign.R
 import com.parcel.redesign.data.LegacyData
@@ -63,10 +65,19 @@ object WidgetRefresher {
     ) {
         try {
             val scale = if (LegacyData.getSeniorMode(context)) 2.0f else 1.0f
+            // 跟随系统深浅色：ContextCompat.getColor 按当前 uiMode 自动取 values / values-night 颜色，
+            // 主动 setTextColor 覆盖可避免部分 launcher 不刷新布局内的颜色引用
+            val cAccent = ContextCompat.getColor(context, R.color.widget_accent)
+            val cSub = ContextCompat.getColor(context, R.color.widget_sub)
+            val cCode = ContextCompat.getColor(context, R.color.widget_code)
+
             // 简单布局：数量在上，下方按「地址 / 该地址下所有取件码」分组显示
             val views = RemoteViews(context.packageName, R.layout.widget_layout)
+            // 背景圆角由 @drawable/widget_background 提供，深色版本见 drawable-night，随系统 uiMode 切换
             views.setTextViewText(R.id.parcel_num, pendingCount.toString())
-            views.setTextViewTextSize(R.id.parcel_num, android.util.TypedValue.COMPLEX_UNIT_SP, 24f * scale)
+            views.setTextViewTextSize(R.id.parcel_num, TypedValue.COMPLEX_UNIT_SP, 24f * scale)
+            views.setTextColor(R.id.parcel_num, cAccent)
+            views.setTextColor(R.id.parcel_unit, cSub)
 
             val lines = mutableListOf<String>()
             groups.forEach { (address, items) ->
@@ -74,6 +85,9 @@ object WidgetRefresher {
                 items.forEach { d -> lines.add(formatCode(d.code)) }
             }
             views.setTextViewText(R.id.widget_codes_all, lines.joinToString("\n"))
+            // 取件码字号对齐原项目 16sp（老年模式同比放大）
+            views.setTextViewTextSize(R.id.widget_codes_all, TypedValue.COMPLEX_UNIT_SP, 16f * scale)
+            views.setTextColor(R.id.widget_codes_all, cCode)
             // 整卡点击打开应用
             views.setOnClickPendingIntent(R.id.widget_container, openApp(context))
             mgr.updateAppWidget(id, views)

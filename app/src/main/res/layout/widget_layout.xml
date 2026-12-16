@@ -22,16 +22,17 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:text=""
-            android:textColor="@color/purple_500"
+            android:textColor="@color/widget_accent"
             android:textSize="24sp"
             android:textStyle="bold" />
 
         <TextView
+            android:id="@+id/parcel_unit"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginStart="6dp"
             android:text="件待取"
-            android:textColor="@color/color999"
+            android:textColor="@color/widget_sub"
             android:textSize="12sp" />
     </LinearLayout>
 
@@ -44,6 +45,6 @@
         android:lineSpacingExtra="3dp"
         android:singleLine="false"
         android:text=""
-        android:textColor="@color/black"
-        android:textSize="14sp" />
+        android:textColor="@color/widget_code"
+        android:textSize="16sp" />
 </LinearLayout>

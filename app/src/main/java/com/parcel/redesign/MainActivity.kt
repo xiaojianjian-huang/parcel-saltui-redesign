@@ -1269,18 +1269,21 @@ fun LogScreen(nav: NavController, context: Context) {
 @Composable
 fun AboutScreen(nav: NavController, context: Context) {
     val colors = SaltTheme.colors
+    val version = try {
+        context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: ""
+    } catch (_: Exception) { "" }
     SubPage("项目简介", nav) {
         Column(modifier = Modifier.fillMaxWidth().padding(vertical = 32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Box(modifier = Modifier.size(72.dp).clip(RoundedCornerShape(18.dp)).background(colors.highlight), contentAlignment = Alignment.Center) {
                 androidx.compose.material3.Icon(AppIcons.QrCode, "Parcel", tint = Color.White, modifier = Modifier.size(44.dp))
             }
             Text("Parcel 取件码", style = SaltTheme.textStyles.main, color = colors.text, modifier = Modifier.padding(top = 14.dp))
-            Text("v2.7 · 主题跟随系统", style = SaltTheme.textStyles.sub, color = colors.subText, modifier = Modifier.padding(top = 4.dp))
+            Text("SaltUI 重构版 · $version", style = SaltTheme.textStyles.sub, color = colors.subText, modifier = Modifier.padding(top = 4.dp))
         }
         ItemOuterTip(
-            text = "原项目：Parcel 取件码（github.com/shareven/parcel），一款免费开源的本地取件短信解析工具，自动读取取件短信、按地址聚合取件码并提供桌面小组件。\n\n" +
-                    "风格化版本：在完整保留原项目功能（短信解析、自定义规则、通知监听、桌面小组件、电商身份码直达）的基础上，采用 SaltUI 设计语言重构界面，统一字号、间距、圆角与配色，并补充取件码编辑、地址归类、电商取件码快捷入口等体验。\n\n" +
-                    "本项目全部数据均在本机处理，免费、开源、无广告、不联网，不收集任何个人信息。"
+            text = "一款本地取件码工具。读取取件短信、自动解析并按地址聚合，结果可编辑；支持自定义规则、第三方通知取件码、桌面小组件与电商取件码直达。\n\n" +
+                    "界面以 SaltUI 设计语言重构，主题跟随系统，支持长辈模式。全部数据仅在本机处理，免费、开源、无广告、不联网，不收集任何个人信息。\n\n" +
+                    "原项目：github.com/shareven/parcel\n本项目：github.com/xiaojianjian-huang/parcel-saltui-redesign"
         )
         Spacer(modifier = Modifier.height(24.dp))
     }

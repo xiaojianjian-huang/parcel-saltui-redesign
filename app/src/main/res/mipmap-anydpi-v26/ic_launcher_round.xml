@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 原研哉 · 原生牛皮纸箱（与 pickupcode 默认图标一致） -->
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@color/launcher_icon_bg" />
+    <foreground android:drawable="@drawable/ic_launcher_foreground_hara" />
+    <monochrome android:drawable="@drawable/ic_launcher_foreground" />
+</adaptive-icon>

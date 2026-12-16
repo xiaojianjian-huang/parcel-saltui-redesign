@@ -1,41 +1,23 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 简约风圆形启动图标：渐变蓝底 + 白色线性包裹盒 -->
+<!-- 低版本(API24/25)兼容圆形：白色底 + 原研哉牛皮纸箱矢量 -->
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
     <item>
         <shape android:shape="oval">
-            <gradient
-                android:angle="135"
-                android:endColor="#2E4FD8"
-                android:startColor="#5B7CFA"
-                android:type="linear" />
+            <solid android:color="@color/launcher_icon_bg" />
         </shape>
     </item>
-    <item android:gravity="center" android:top="28dp" android:bottom="28dp" android:left="28dp" android:right="28dp">
+    <item android:gravity="center" android:top="12dp" android:bottom="12dp" android:left="12dp" android:right="12dp">
         <vector xmlns:android="http://schemas.android.com/apk/res/android"
-            android:width="48dp"
-            android:height="48dp"
-            android:viewportWidth="24"
-            android:viewportHeight="24">
-            <path
-                android:pathData="M4.5,9.2 L19.5,9.2 L19.5,19.5 C19.5,20 19.1,20.4 18.6,20.4 L5.4,20.4 C4.9,20.4 4.5,20 4.5,19.5 Z"
-                android:strokeColor="#FFFFFF"
-                android:strokeWidth="1.6"
-                android:fillColor="@android:color/transparent"
-                android:strokeLineJoin="round" />
-            <path
-                android:pathData="M3.4,9.2 L12,3.8 L20.6,9.2"
-                android:strokeColor="#FFFFFF"
-                android:strokeWidth="1.6"
-                android:fillColor="@android:color/transparent"
-                android:strokeLineCap="round"
-                android:strokeLineJoin="round" />
-            <path
-                android:pathData="M12,9.2 L12,20.4 M8.8,14.6 L11,16.8 L15.2,12.6"
-                android:strokeColor="#FFFFFF"
-                android:strokeWidth="1.6"
-                android:fillColor="@android:color/transparent"
-                android:strokeLineCap="round"
-                android:strokeLineJoin="round" />
+            android:width="108dp"
+            android:height="108dp"
+            android:viewportWidth="108"
+            android:viewportHeight="108">
+            <path android:fillColor="#FFE6BC8E" android:pathData="M54.000,24.258 L80.768,39.129 L54.000,54.000 L27.232,39.129 Z" />
+            <path android:fillColor="#FFCC8E55" android:pathData="M27.232,39.129 L54.000,54.000 L54.000,83.742 L27.232,68.871 Z" />
+            <path android:fillColor="#FFA36736" android:pathData="M80.768,39.129 L54.000,54.000 L54.000,83.742 L80.768,68.871 Z" />
+            <path android:fillColor="#FFFFFFFF" android:pathData="M44.631,29.463 L71.399,44.334 L63.369,48.795 L36.601,33.924 Z" />
+            <path android:fillColor="#FFEFE9E2" android:pathData="M63.369,48.795 L71.399,44.334 L71.399,59.205 L63.369,63.666 Z" />
+            <path android:fillColor="#FFFFFFFF" android:pathData="M38.391,65.578 L38.918,65.871 L38.918,71.355 L38.391,71.062 Z M39.445,66.164 L39.973,66.457 L39.973,71.941 L39.445,71.648 Z M40.500,66.750 L41.766,67.453 L41.766,72.938 L40.500,72.234 Z M42.293,67.746 L43.559,68.449 L43.559,73.934 L42.293,73.230 Z M44.086,68.742 L44.613,69.035 L44.613,74.520 L44.086,74.227 Z M45.879,69.738 L46.406,70.031 L46.406,75.516 L45.879,75.223 Z M46.934,70.324 L47.461,70.617 L47.461,76.102 L46.934,75.809 Z M48.727,71.320 L49.992,72.023 L49.992,77.508 L48.727,76.805 Z M50.520,72.316 L51.047,72.609 L51.047,78.094 L50.520,77.801 Z" />
         </vector>
     </item>
 </layer-list>

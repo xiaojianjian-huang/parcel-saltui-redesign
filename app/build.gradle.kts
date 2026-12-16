@@ -14,8 +14,8 @@ android {
         applicationId = "com.parcel.redesign"
         minSdk = 24
         targetSdk = 37
-        versionCode = 20
-        versionName = "2.16-back-arrow-plan-c"
+        versionCode = 21
+        versionName = "2.17-icon-widget-about"
     }
 
     compileOptions {
