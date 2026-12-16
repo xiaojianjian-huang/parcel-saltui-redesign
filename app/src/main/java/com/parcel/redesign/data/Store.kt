@@ -148,6 +148,33 @@ object Store {
         saveStr(ctx, "complete_times", o.toString())
     }
 
+    // ---------- 规则元信息（短信原文 + 外显名称，key = "type|value"） ----------
+    fun saveRuleMeta(ctx: Context, type: String, value: String, sms: String, display: String) {
+        val raw = getStr(ctx, "rule_meta", "{}")
+        val o = try { JSONObject(raw) } catch (e: Exception) { JSONObject() }
+        o.put("$type|$value", JSONObject().apply {
+            put("sms", sms)
+            put("display", display)
+        })
+        saveStr(ctx, "rule_meta", o.toString())
+    }
+
+    fun getRuleMeta(ctx: Context, type: String, value: String): Pair<String, String> {
+        val raw = getStr(ctx, "rule_meta", "{}")
+        return try {
+            val o = JSONObject(raw)
+            val m = o.optJSONObject("$type|$value")
+            if (m == null) "" to "" else (m.optString("sms") to m.optString("display"))
+        } catch (e: Exception) { "" to "" }
+    }
+
+    fun removeRuleMeta(ctx: Context, type: String, value: String) {
+        val raw = getStr(ctx, "rule_meta", "{}")
+        val o = try { JSONObject(raw) } catch (e: Exception) { JSONObject() }
+        o.remove("$type|$value")
+        saveStr(ctx, "rule_meta", o.toString())
+    }
+
     // ---------- 运行日志 ----------
     fun addLog(ctx: Context, text: String) {
         val raw = getStr(ctx, "logs", "[]")

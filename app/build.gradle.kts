@@ -14,8 +14,8 @@ android {
         applicationId = "com.parcel.redesign"
         minSdk = 24
         targetSdk = 37
-        versionCode = 14
-        versionName = "2.10-rule-management"
+        versionCode = 15
+        versionName = "2.11-rule-edit-flow"
     }
 
     compileOptions {

@@ -35,6 +35,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -53,6 +54,7 @@ import com.moriafly.salt.ui.popup.popupMenuAnchor
 import com.moriafly.salt.ui.popup.rememberPopupMenuAnchor
 import com.moriafly.salt.ui.screen.ScreenCard
 import com.moriafly.salt.ui.icons.SaltIcons
+import com.moriafly.salt.ui.icons.ChevronRight
 import com.moriafly.salt.ui.icons.ArrowBack
 
 class MainActivity : ComponentActivity() {
@@ -109,6 +111,8 @@ fun ParcelApp(context: Context, goAddState: MutableState<Boolean> = mutableState
     val result = remember(dataVersion, hasSmsPermission) { Repository.loadProcessResult(context) }
     fun refresh() { dataVersion++ }
     var ruleMessage by remember { mutableStateOf("") }
+    var ruleEditType by remember { mutableStateOf("") }
+    var ruleEditValue by remember { mutableStateOf("") }
 
     // 数据变化时同步 Live Update（岛）：有待取件则显示，否则取消
     LaunchedEffect(result) {
@@ -203,13 +207,19 @@ fun ParcelApp(context: Context, goAddState: MutableState<Boolean> = mutableState
                     scrollState = settingsScroll
                 )
                 Screen.Add -> AddScreen(nav, context, existingAddresses = result.successful.map { it.address }.distinct().sorted(), onSaved = { refresh() })
-                Screen.Sms -> SmsScreen(nav, result = result, onAddRule = { msg -> ruleMessage = msg; nav.go(Screen.AddRule) })
-                Screen.Rules -> RulesScreen(nav, context, onChanged = { refresh() })
+                Screen.Sms -> SmsScreen(nav, result = result, onAddRule = { msg ->
+                    ruleMessage = msg; ruleEditType = ""; ruleEditValue = ""; nav.go(Screen.AddRule)
+                })
+                Screen.Rules -> RulesScreen(nav, context, onChanged = { refresh() },
+                    onEditRule = { type, value, sms ->
+                        ruleEditType = type; ruleEditValue = value; ruleMessage = sms; nav.go(Screen.AddRule)
+                    })
                 Screen.Address -> AddressScreen(nav, context, result = result, onChanged = { refresh() })
                 Screen.Log -> LogScreen(nav, context)
                 Screen.About -> AboutScreen(nav, context)
                 Screen.Notification -> com.parcel.redesign.ui.NotificationScreen(nav, context)
-                Screen.AddRule -> com.parcel.redesign.ui.AddRuleScreen(nav, context, ruleMessage, onAdded = { refresh() })
+                Screen.AddRule -> com.parcel.redesign.ui.AddRuleScreen(nav, context, ruleMessage,
+                    editType = ruleEditType, editValue = ruleEditValue, onAdded = { refresh() })
             }
         }
     }
@@ -820,7 +830,8 @@ fun LabeledEditWithDropdown(
                     .clickable { onOpen() },
                 contentAlignment = Alignment.Center
             ) {
-                androidx.compose.material3.Icon(AppIcons.ArrowDown, "选择已有地址", tint = colors.highlight, modifier = Modifier.size(20.dp))
+                // 沿用 SaltUI 内置下拉箭头（与迷你弹窗/ItemDropdown 同款），旋转 90° 朝下
+                androidx.compose.material3.Icon(SaltIcons.ChevronRight, "选择已有地址", tint = colors.highlight, modifier = Modifier.size(20.dp).rotate(90f))
             }
         }
     }
@@ -1000,34 +1011,67 @@ fun SmsScreen(nav: NavController, result: ProcessResult, onAddRule: (String) -> 
 /* ---------------- 二级页：规则列表 ---------------- */
 
 /** 一条已添加的解析规则（type 为持久化 key，label 为显示名，value 为规则内容） */
-data class RuleEntry(val type: String, val label: String, val value: String)
+data class RuleEntry(val type: String, val label: String, val value: String, val sms: String, val display: String)
 
-/** 从两个数据源合并加载全部已添加规则（AddRule 会同时写两个源，需去重） */
+/** 从两个数据源合并加载全部已添加规则（AddRule 会同时写两个源，需去重）
+ *  外显名称与短信原文从 rule_meta 读取，保证列表显示地址而非正则 */
 private fun loadRuleEntries(context: Context): List<RuleEntry> {
     val kinds = listOf("address" to "取件地址规则", "code" to "取件码规则", "codeKeyword" to "取件码关键词")
     return kinds.flatMap { (key, label) ->
         (LegacyData.getCustomList(context, key) + Store.getSet(context, key))
             .filter { it.isNotBlank() }.distinct().sorted()
-            .map { RuleEntry(key, label, it) }
+            .map { v ->
+                val meta = Store.getRuleMeta(context, key, v)
+                RuleEntry(key, label, v, meta.first, meta.second)
+            }
     }
 }
 
-/** 单条规则项：点击进入迷你弹窗选择「编辑/删除」，编辑用 SaltUI 官方 InputDialog */
+/** 单条规则项：外显地址不显示正则；右侧三点图标点击弹「编辑/删除」迷你弹窗。
+ *  编辑跳转到添加/编辑规则页（带入短信原文与原规则值），删除同步两个数据源。 */
 @OptIn(UnstableSaltUiApi::class)
 @Composable
-private fun RuleEntryRow(entry: RuleEntry, context: Context, onChanged: () -> Unit) {
+private fun RuleEntryRow(
+    entry: RuleEntry, context: Context,
+    onEdit: (type: String, value: String, sms: String) -> Unit,
+    onChanged: () -> Unit
+) {
     val colors = SaltTheme.colors
     val anchor = rememberPopupMenuAnchor()
     var expanded by remember { mutableStateOf(false) }
-    var showEdit by remember { mutableStateOf(false) }
-    var editValue by remember { mutableStateOf(entry.value) }
+    // 外显：优先显示元信息里的地址；地址规则的值本身就是地址可直接显示；其余显示类型名，绝不显示正则原文
+    val display = when {
+        entry.display.isNotBlank() -> entry.display
+        entry.type == "address" -> entry.value
+        else -> entry.label
+    }
 
-    Item(
-        onClick = { anchor.open { expanded = true } },
-        text = entry.value,
-        sub = entry.label,
-        modifier = Modifier.popupMenuAnchor(anchor)
-    )
+    Row(
+        modifier = Modifier.fillMaxWidth()
+            .padding(horizontal = SaltTheme.dimens.padding, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(display, style = SaltTheme.textStyles.main, color = colors.text, maxLines = 1)
+            Text(entry.label, style = SaltTheme.textStyles.sub, color = colors.subText)
+        }
+        Spacer(modifier = Modifier.width(10.dp))
+        // 右侧三个点：SaltUI 简洁风格自绘竖排三圆点，作为菜单锚点
+        Box(
+            modifier = Modifier.size(36.dp).clip(RoundedCornerShape(10.dp))
+                .popupMenuAnchor(anchor)
+                .clickable { anchor.open { expanded = true } },
+            contentAlignment = Alignment.Center
+        ) {
+            Canvas(modifier = Modifier.size(20.dp)) {
+                val r = 2.6.dp.toPx()
+                val cx = size.width / 2f
+                drawCircle(colors.subText, radius = r, center = androidx.compose.ui.geometry.Offset(cx, size.height * 0.22f))
+                drawCircle(colors.subText, radius = r, center = androidx.compose.ui.geometry.Offset(cx, size.height * 0.5f))
+                drawCircle(colors.subText, radius = r, center = androidx.compose.ui.geometry.Offset(cx, size.height * 0.78f))
+            }
+        }
+    }
 
     PopupActionMenu(
         expanded = expanded,
@@ -1039,8 +1083,7 @@ private fun RuleEntryRow(entry: RuleEntry, context: Context, onChanged: () -> Un
             selected = false,
             onClick = {
                 expanded = false
-                editValue = entry.value
-                showEdit = true
+                onEdit(entry.type, entry.value, entry.sms)
             }
         )
         radioItem(
@@ -1048,44 +1091,23 @@ private fun RuleEntryRow(entry: RuleEntry, context: Context, onChanged: () -> Un
             selected = false,
             onClick = {
                 expanded = false
-                // 两个数据源同步删除
+                // 两个数据源 + 元信息同步删除
                 Store.removeFromSet(context, entry.type, entry.value)
                 LegacyData.removeFromCustomList(context, entry.type, entry.value)
+                Store.removeRuleMeta(context, entry.type, entry.value)
                 Toast.makeText(context, "规则已删除", Toast.LENGTH_SHORT).show()
                 onChanged()
             }
-        )
-    }
-
-    if (showEdit) {
-        InputDialog(
-            onDismissRequest = { showEdit = false },
-            onConfirm = {
-                val v = editValue.trim()
-                if (v.isNotBlank() && v != entry.value) {
-                    // 两个数据源同步：删旧值、加新值
-                    Store.removeFromSet(context, entry.type, entry.value)
-                    LegacyData.removeFromCustomList(context, entry.type, entry.value)
-                    Store.addToSet(context, entry.type, v)
-                    LegacyData.addCustomList(context, entry.type, v)
-                    Toast.makeText(context, "规则已更新", Toast.LENGTH_SHORT).show()
-                    onChanged()
-                }
-                showEdit = false
-            },
-            onChange = { editValue = it },
-            title = "编辑规则",
-            text = editValue,
-            hint = "输入规则内容",
-            cancelText = "取消",
-            confirmText = "保存"
         )
     }
 }
 
 @OptIn(UnstableSaltUiApi::class)
 @Composable
-fun RulesScreen(nav: NavController, context: Context, onChanged: () -> Unit) {
+fun RulesScreen(
+    nav: NavController, context: Context, onChanged: () -> Unit,
+    onEditRule: (type: String, value: String, sms: String) -> Unit = { _, _, _ -> }
+) {
     val colors = SaltTheme.colors
     var keyword by remember { mutableStateOf("") }
     var keywords by remember { mutableStateOf(Store.getSet(context, "ignoreKeywords").toList().sorted()) }
@@ -1099,14 +1121,19 @@ fun RulesScreen(nav: NavController, context: Context, onChanged: () -> Unit) {
         ItemOuterTip(text = "内置规则可解析常见快递柜、驿站取件短信；忽略关键词命中后将跳过该短信。")
         ItemOuterTitle(text = "解析规则")
         ScreenCard {
-            Item(onClick = { nav.go(Screen.AddRule) }, text = "添加解析规则", sub = "从短信中提取取件码/地址，生成解析规则")
+            Item(onClick = { onEditRule("", "", "") }, text = "添加解析规则", sub = "从短信中提取取件码/地址，生成解析规则")
         }
         ItemOuterTitle(text = "已添加的规则")
         ScreenCard {
             if (rules.isEmpty()) {
                 Item(onClick = {}, text = "暂无已添加规则", sub = "点击上方「添加解析规则」生成")
             } else {
-                rules.forEach { entry -> RuleEntryRow(entry, context, reloadRules) }
+                rules.forEach { entry ->
+                    RuleEntryRow(entry, context,
+                        onEdit = { t, v, sms -> onEditRule(t, v, sms) },
+                        onChanged = reloadRules
+                    )
+                }
             }
         }
         ItemOuterTitle(text = "忽略关键词")
@@ -1122,10 +1149,10 @@ fun RulesScreen(nav: NavController, context: Context, onChanged: () -> Unit) {
                 }, text = it, sub = "点击删除 · 含该词的短信不解析")
             }
             ItemEdit(text = keyword, onChange = { keyword = it }, hint = "如「营销活动」，输入后点下方添加")
-            Spacer(modifier = Modifier.height(8.dp))
-            // 按钮放在 ScreenCard 内，卡片已提供水平内边距，这里不再叠加 padding，保证与上方 ItemEdit 左边缘对齐
+            Spacer(modifier = Modifier.height(12.dp))
+            // 按钮明确内缩在卡片内：左右各留一个页边距，避免实心色块贴到卡片边缘
             Box(
-                modifier = Modifier.fillMaxWidth().height(44.dp)
+                modifier = Modifier.fillMaxWidth().padding(horizontal = SaltTheme.dimens.padding).height(44.dp)
                     .clip(SaltTheme.shapes.medium)
                     .background(if (keyword.isNotBlank()) colors.highlight else colors.subBackground)
                     .clickable(enabled = keyword.isNotBlank()) {
