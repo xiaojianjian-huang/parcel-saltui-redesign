@@ -7,12 +7,15 @@ import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
+import android.widget.Toast
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -77,10 +80,14 @@ fun NotificationScreen(nav: NavController, context: Context) {
                         if (it) {
                             try { android.service.notification.NotificationListenerService.requestRebind(
                                 ComponentName(context, ParcelNotificationListenerService::class.java)) } catch (_: Exception) {}
+                        } else {
+                            // 主开关关闭时联动关闭所有第三方 App 开关
+                            pkgSwitches.keys.forEach { pkg -> LegacyData.setAppSwitch(context, pkg, false) }
+                            pkgSwitches = pkgSwitches.mapValues { false }.toMutableMap()
                         }
                     }
                 },
-                text = "自动从第三方通知获得取件码消息",
+                text = "从第三方APP获取取件码",
                 sub = if (accessGranted) "已获得通知读取权限" else "未授权 · 点击去授权"
             )
             if (mainSwitch && !accessGranted) {
@@ -102,14 +109,14 @@ fun NotificationScreen(nav: NavController, context: Context) {
                 sub = "短信读不到时，自动保存所选短信 App 的通知"
             )
             Item(onClick = { showSmsPicker = !showSmsPicker }, text = "选择短信应用",
-                sub = if (systemPkgs.isEmpty()) "未选择短信应用" else "已监听：${systemPkgs.joinToString("、")}")
+                sub = if (systemPkgs.isEmpty()) "未选择短信应用" else "已监听：${systemPkgs.joinToString("、") { appLabel(context, it) }}")
             if (showSmsPicker) {
                 candidateSmsPackages(context).forEach { pkg ->
                     Item(onClick = {
                         if (systemPkgs.contains(pkg)) { LegacyData.removeSystemSmsPackage(context, pkg) }
                         else { LegacyData.addSystemSmsPackage(context, pkg) }
                         systemPkgs = LegacyData.getSystemSmsPackages(context).toList()
-                    }, text = pkg, sub = if (systemPkgs.contains(pkg)) "✓ 已选择（点击取消）" else "点击选择")
+                    }, text = appLabel(context, pkg), sub = if (systemPkgs.contains(pkg)) "✓ 已选择（点击取消）" else "点击选择")
                 }
             }
         }
@@ -123,10 +130,17 @@ fun NotificationScreen(nav: NavController, context: Context) {
                 ThirdPartyDefaults.WECHAT_PACKAGE to "微信（会话名）"
             ).forEach { (pkg, label) ->
                 ItemSwitcher(
-                    state = pkgSwitches[pkg] ?: false,
-                    onChange = { pkgSwitches[pkg] = it; LegacyData.setAppSwitch(context, pkg, it) },
+                    state = (pkgSwitches[pkg] ?: false) && mainSwitch,
+                    onChange = {
+                        if (!mainSwitch) {
+                            Toast.makeText(context, "请先打开「从第三方APP获取取件码」总开关", Toast.LENGTH_SHORT).show()
+                        } else {
+                            pkgSwitches[pkg] = it; LegacyData.setAppSwitch(context, pkg, it)
+                        }
+                    },
                     text = label,
-                    sub = "监听标题：${pkgTitles[pkg]?.takeIf { it.isNotBlank() } ?: ThirdPartyDefaults.defaultTitleFor(pkg).ifBlank { "默认" }}"
+                    sub = if (!mainSwitch) "需先打开总开关" else
+                        "监听标题：${pkgTitles[pkg]?.takeIf { it.isNotBlank() } ?: ThirdPartyDefaults.defaultTitleFor(pkg).ifBlank { "默认" }}"
                 )
                 SaltInputLine(
                     value = pkgTitles[pkg] ?: "",
@@ -142,9 +156,20 @@ fun NotificationScreen(nav: NavController, context: Context) {
             Item(onClick = {}, text = "允许自启动与后台运行", sub = "在系统设置中允许本应用自启动、关联启动")
             Item(onClick = {}, text = "刷新授权状态", sub = "点击重新检测通知读取与电池状态")
         }
-        // 刷新按钮单独放置
-        Box(modifier = Modifier.fillMaxWidth().padding(horizontal = SaltTheme.dimens.padding, vertical = 12.dp).clickable { refreshAccess() }, contentAlignment = Alignment.Center) {
-            Text("重新检测权限状态", color = colors.highlight, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+        // 刷新按钮单独放置：SaltUI 风格圆角按压反馈
+        Box(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = SaltTheme.dimens.padding, vertical = 12.dp)
+                .clip(SaltTheme.shapes.medium).background(colors.subBackground)
+                .clickable {
+                    refreshAccess()
+                    val grantState = if (accessGranted) "通知读取已授权" else "通知读取未授权"
+                    val batteryState = if (batteryIgnored) "电池不受限" else "电池优化开启"
+                    Toast.makeText(context, "检测完成：$grantState，$batteryState", Toast.LENGTH_SHORT).show()
+                },
+            contentAlignment = Alignment.Center
+        ) {
+            Text("重新检测权限状态", color = colors.highlight, fontSize = 15.sp, fontWeight = FontWeight.Medium,
+                modifier = Modifier.padding(vertical = 12.dp))
         }
         Spacer(modifier = Modifier.height(24.dp))
     }
@@ -177,6 +202,13 @@ private fun openNotificationAccess(context: Context) {
         try { context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) {}
     }
 }
+
+/** 取应用显示名，失败时回退包名 */
+private fun appLabel(context: Context, pkg: String): String = try {
+    val pm = context.packageManager
+    val info = pm.getApplicationInfo(pkg, 0)
+    pm.getApplicationLabel(info).toString()
+} catch (_: Exception) { pkg }
 
 private fun candidateSmsPackages(context: Context): List<String> {
     val set = mutableSetOf<String>()

@@ -42,14 +42,14 @@ fun AddRuleScreen(nav: NavController, context: Context, message: String = "", on
     }
 
     SubPage("添加规则", nav) {
-        ItemOuterTip(text = "粘贴取件短信（可从上方「原短信」自动带入），再复制短信里的取件码或地址填入生成解析规则；忽略关键词命中后将跳过该短信。")
-        ItemOuterTitle(text = "原短信")
+        ItemOuterTip(text = "短信原文已自动带入，再复制其中的取件码或地址填入生成解析规则；忽略关键词命中后将跳过该短信。")
+        ItemOuterTitle(text = "短信原文")
         ScreenCard {
             LabeledEdit(
-                label = "取件短信",
+                label = "短信原文",
                 text = sms,
                 onChange = { sms = it },
-                hint = "粘贴取件短信，如：取件码 5-3-8021，地址 3号快递柜"
+                hint = "粘贴短信，如【菜鸟驿站】您的包裹已到3号快递柜，取件码 5-3-8021，请及时取件。"
             )
         }
         ItemOuterTitle(text = "规则内容（选填）")

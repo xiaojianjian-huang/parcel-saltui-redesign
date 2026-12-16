@@ -202,7 +202,7 @@ fun ParcelApp(context: Context, goAddState: MutableState<Boolean> = mutableState
                     baseText = baseText, subText = subText,
                     scrollState = settingsScroll
                 )
-                Screen.Add -> AddScreen(nav, context, onSaved = { refresh() })
+                Screen.Add -> AddScreen(nav, context, existingAddresses = result.successful.map { it.address }.distinct().sorted(), onSaved = { refresh() })
                 Screen.Sms -> SmsScreen(nav, result = result, onAddRule = { msg -> ruleMessage = msg; nav.go(Screen.AddRule) })
                 Screen.Rules -> RulesScreen(nav, context, onChanged = { refresh() })
                 Screen.Address -> AddressScreen(nav, context, result = result, onChanged = { refresh() })
@@ -797,19 +797,51 @@ fun LabeledEdit(label: String, text: String, onChange: (String) -> Unit, hint: S
     }
 }
 
+/** 带右侧下拉箭头的编辑行：点击箭头弹出已有地址迷你弹窗 */
 @OptIn(UnstableSaltUiApi::class)
 @Composable
-fun AddScreen(nav: NavController, context: Context, onSaved: () -> Unit) {
+fun LabeledEditWithDropdown(
+    label: String, text: String, onChange: (String) -> Unit, hint: String = "",
+    options: List<String>, anchor: com.moriafly.salt.ui.popup.PopupMenuAnchor, onOpen: () -> Unit
+) {
+    val colors = SaltTheme.colors
+    Column(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+        Text(
+            label,
+            style = SaltTheme.textStyles.sub,
+            color = colors.subText,
+            modifier = Modifier.padding(horizontal = SaltTheme.dimens.padding, vertical = 2.dp)
+        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(modifier = Modifier.weight(1f)) { ItemEdit(text = text, onChange = onChange, hint = hint) }
+            Box(
+                modifier = Modifier.size(48.dp).clip(RoundedCornerShape(12.dp))
+                    .popupMenuAnchor(anchor)
+                    .clickable { onOpen() },
+                contentAlignment = Alignment.Center
+            ) {
+                androidx.compose.material3.Icon(AppIcons.ArrowDown, "选择已有地址", tint = colors.highlight, modifier = Modifier.size(20.dp))
+            }
+        }
+    }
+}
+
+@OptIn(UnstableSaltUiApi::class)
+@Composable
+fun AddScreen(nav: NavController, context: Context, existingAddresses: List<String> = emptyList(), onSaved: () -> Unit) {
     val colors = SaltTheme.colors
     var sms by remember { mutableStateOf("") }
-    // 可编辑的解析结果（解析出来后可直接修改）
+    // 可编辑的识别结果（识别出来后可直接修改）
     var editCode by remember { mutableStateOf("") }
     var editAddress by remember { mutableStateOf("") }
     var editLocker by remember { mutableStateOf("") }
     var editCompartment by remember { mutableStateOf("") }
+    var recognized by remember { mutableStateOf(false) }
+    var showAddrPicker by remember { mutableStateOf(false) }
+    val addrAnchor = rememberPopupMenuAnchor()
 
     val parser = remember { Repository.buildParser(context) }
-    // 短信变化时自动填入解析结果；用户改动后不会再被覆盖
+    // 短信变化时自动填入识别结果；用户改动后不会再被覆盖
     LaunchedEffect(sms) {
         if (sms.isNotBlank()) {
             val r = parser.parseSms(sms)
@@ -817,27 +849,34 @@ fun AddScreen(nav: NavController, context: Context, onSaved: () -> Unit) {
             editAddress = r.address
             editLocker = r.lockerNumber
             editCompartment = r.compartmentNumber
+            recognized = r.success
+        } else {
+            recognized = false
         }
     }
     val canSave = editCode.isNotBlank() && editAddress.isNotBlank()
 
     SubPage("添加取件信息", nav) {
-        ItemOuterTip(text = "粘贴取件短信后自动解析，解析结果可直接编辑修改，确认无误再保存。")
+        ItemOuterTip(text = "粘贴取件短信会自动识别，识别结果可手动修改。")
         ItemOuterTitle(text = "取件信息")
         ScreenCard {
             LabeledEdit(
-                label = "原短信",
+                label = "短信原文",
                 text = sms,
                 onChange = { sms = it },
-                hint = "粘贴取件短信，如：取件码 5-3-8021，地址 3号快递柜"
+                hint = "粘贴短信，如【菜鸟驿站】您的包裹已到3号快递柜，取件码 5-3-8021，请及时取件。"
             )
         }
-        ItemOuterTitle(text = "解析结果（可编辑）")
+        ItemOuterTitle(text = if (recognized) "识别结果（已识别）" else "识别结果")
         ScreenCard {
             LabeledEdit(label = "取件码", text = editCode, onChange = { editCode = it }, hint = "如 5-3-8021")
-            LabeledEdit(label = "取件地址", text = editAddress, onChange = { editAddress = it }, hint = "如 3号快递柜")
-            LabeledEdit(label = "柜号", text = editLocker, onChange = { editLocker = it }, hint = "可选")
-            LabeledEdit(label = "格口", text = editCompartment, onChange = { editCompartment = it }, hint = "可选")
+            LabeledEditWithDropdown(
+                label = "取件地址", text = editAddress, onChange = { editAddress = it }, hint = "如菜鸟驿站",
+                options = existingAddresses, anchor = addrAnchor,
+                onOpen = { addrAnchor.open { showAddrPicker = true } }
+            )
+            LabeledEdit(label = "柜机号", text = editLocker, onChange = { editLocker = it }, hint = "选填")
+            LabeledEdit(label = "格口", text = editCompartment, onChange = { editCompartment = it }, hint = "选填")
         }
         Spacer(modifier = Modifier.height(16.dp))
         Row(modifier = Modifier.fillMaxWidth().padding(horizontal = SaltTheme.dimens.padding), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -872,6 +911,25 @@ fun AddScreen(nav: NavController, context: Context, onSaved: () -> Unit) {
                 contentAlignment = Alignment.Center
             ) { Text("保存", color = if (canSave) Color.White else colors.text, fontSize = 16.sp, fontWeight = FontWeight.Bold) }
         }
+
+        // 取件地址右侧箭头 → 迷你弹窗选择已有地址
+        PopupActionMenu(
+            expanded = showAddrPicker,
+            onDismissRequest = { showAddrPicker = false },
+            anchor = addrAnchor
+        ) {
+            if (existingAddresses.isEmpty()) {
+                radioItem(text = { Text("暂无已有地址", color = SaltTheme.colors.subText) }, selected = false, onClick = { showAddrPicker = false })
+            } else {
+                existingAddresses.forEach { addr ->
+                    radioItem(
+                        text = { Text(addr, color = SaltTheme.colors.text) },
+                        selected = editAddress == addr,
+                        onClick = { editAddress = addr; showAddrPicker = false }
+                    )
+                }
+            }
+        }
         Spacer(modifier = Modifier.height(24.dp))
     }
 }
@@ -883,7 +941,10 @@ fun SmsScreen(nav: NavController, result: ProcessResult, onAddRule: (String) -> 
     val colors = SaltTheme.colors
     var tab by remember { mutableStateOf(0) }
     SubPage("短信识别记录", nav) {
-        Row(modifier = Modifier.fillMaxWidth().padding(horizontal = SaltTheme.dimens.padding, vertical = 12.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = SaltTheme.dimens.padding, vertical = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
             listOf("解析成功 ${result.successful.size}", "解析失败 ${result.failed.size}").forEachIndexed { idx, label ->
                 Box(
                     modifier = Modifier.weight(1f).height(40.dp)
@@ -900,7 +961,7 @@ fun SmsScreen(nav: NavController, result: ProcessResult, onAddRule: (String) -> 
             ItemOuterTitle(text = "成功解析")
             ScreenCard {
                 val seen = mutableSetOf<String>()
-                val items = result.successful.filter { seen.add(it.sms.id) }.take(30)
+                val items = result.successful.filter { seen.add(it.sms.id) }
                 if (items.isEmpty()) {
                     Item(onClick = {}, text = "暂无记录", sub = "授权短信权限后会自动解析取件短信")
                 }
@@ -909,13 +970,15 @@ fun SmsScreen(nav: NavController, result: ProcessResult, onAddRule: (String) -> 
                     Column(modifier = Modifier.fillMaxWidth().padding(horizontal = SaltTheme.dimens.padding, vertical = 12.dp)) {
                         Text(d.sms.body, fontSize = 14.sp, color = colors.text, maxLines = 2)
                         Text("${d.address} · ${d.code} · ${dateToString(d.sms.timestamp)}", fontSize = 12.sp, color = colors.subText, modifier = Modifier.padding(top = 4.dp))
+                        Text("＋ 修改规则", fontSize = 13.sp, color = colors.highlight,
+                            modifier = Modifier.padding(top = 6.dp).clickable { onAddRule(d.sms.body) })
                     }
                 }
             }
         } else {
             ItemOuterTitle(text = "未能解析")
             ScreenCard {
-                val items = result.failed.take(30)
+                val items = result.failed
                 if (items.isEmpty()) {
                     Item(onClick = {}, text = "暂无记录", sub = "所有短信都已成功解析")
                 }
@@ -941,7 +1004,6 @@ fun RulesScreen(nav: NavController, context: Context, onChanged: () -> Unit) {
     val colors = SaltTheme.colors
     var keyword by remember { mutableStateOf("") }
     var keywords by remember { mutableStateOf(Store.getSet(context, "ignoreKeywords").toList().sorted()) }
-    var codeKeyword by remember { mutableStateOf("") }
 
     SubPage("规则列表", nav) {
         ItemOuterTip(text = "内置规则可解析常见快递柜、驿站取件短信；忽略关键词命中后将跳过该短信。")
@@ -962,27 +1024,25 @@ fun RulesScreen(nav: NavController, context: Context, onChanged: () -> Unit) {
                 }, text = it, sub = "点击删除 · 含该词的短信不解析")
             }
             ItemEdit(text = keyword, onChange = { keyword = it }, hint = "如「营销活动」，输入后点下方添加")
-            Item(onClick = {
-                if (keyword.isNotBlank()) {
-                    Store.addToSet(context, "ignoreKeywords", keyword.trim())
-                    keywords = Store.getSet(context, "ignoreKeywords").toList().sorted()
-                    keyword = ""
-                    onChanged()
-                }
-            }, text = "＋ 添加关键词", sub = null)
-        }
-        ItemOuterTitle(text = "自定义取件码关键词")
-        ScreenCard {
-            ItemOuterTip(text = "当内置规则识别不出时，可添加短信里的关键词（如「取件口令」）辅助解析。")
-            ItemEdit(text = codeKeyword, onChange = { codeKeyword = it }, hint = "输入自定义关键词")
-            Item(onClick = {
-                if (codeKeyword.isNotBlank()) {
-                    Store.addToSet(context, "codeKeyword", codeKeyword.trim())
-                    codeKeyword = ""
-                    Toast.makeText(context, "已添加关键词", Toast.LENGTH_SHORT).show()
-                    onChanged()
-                }
-            }, text = "＋ 添加关键词", sub = null)
+            Spacer(modifier = Modifier.height(8.dp))
+            Box(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = SaltTheme.dimens.padding).height(44.dp)
+                    .clip(SaltTheme.shapes.medium)
+                    .background(if (keyword.isNotBlank()) colors.highlight else colors.subBackground)
+                    .clickable(enabled = keyword.isNotBlank()) {
+                        Store.addToSet(context, "ignoreKeywords", keyword.trim())
+                        keywords = Store.getSet(context, "ignoreKeywords").toList().sorted()
+                        keyword = ""
+                        onChanged()
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    "添加关键词",
+                    color = if (keyword.isNotBlank()) Color.White else colors.subText,
+                    style = SaltTheme.textStyles.main
+                )
+            }
         }
         Spacer(modifier = Modifier.height(24.dp))
     }
@@ -998,7 +1058,7 @@ fun AddressScreen(nav: NavController, context: Context, result: ProcessResult, o
     val allAddresses = remember(result) {
         result.successful.map { it.address }.distinct().sorted()
     }
-    val mappings = remember { Store.getAddressMappings(context).toMutableMap() }
+    var mappings by remember { mutableStateOf(Store.getAddressMappings(context).toMutableMap()) }
 
     SubPage("自定义显示地址", nav) {
         ItemOuterTip(text = "给地址起一个易记的标签，多个地址填同一标签即可合并显示。")
@@ -1025,6 +1085,8 @@ fun AddressScreen(nav: NavController, context: Context, result: ProcessResult, o
                     val t = tagInput.trim()
                     if (t.isBlank()) Store.removeAddressMapping(context, mappingTarget!!)
                     else Store.saveAddressMapping(context, mappingTarget!!, t)
+                    // 立即刷新本页显示，不必返回重进
+                    mappings = Store.getAddressMappings(context).toMutableMap()
                     mappingTarget = null
                     onChanged()
                 },
@@ -1109,6 +1171,23 @@ fun IconButton(icon: ImageVector, desc: String, onClick: () -> Unit) {
 
 /* ---------------- 图标（参考 SaltUI / Material 面性风格，24dp 填充） ---------------- */
 object AppIcons {
+    /** 向下箭头：用于迷你弹窗入口 */
+    val ArrowDown: ImageVector by lazy {
+        ImageVector.Builder("ArrowDown", 24.dp, 24.dp, 24f, 24f).apply {
+            path(fill = SolidColor(Color.Black)) {
+                moveTo(5f, 9f)
+                lineTo(6.41f, 10.41f)
+                lineTo(12f, 16f)
+                lineTo(17.59f, 10.41f)
+                lineTo(19f, 9f)
+                lineTo(17.59f, 7.59f)
+                lineTo(12f, 13.17f)
+                lineTo(6.41f, 7.59f)
+                close()
+            }
+        }.build()
+    }
+
     /** 筛选：与设置齿轮一致的三横线面性图标 */
     val Filter: ImageVector by lazy {
         ImageVector.Builder("Filter", 24.dp, 24.dp, 24f, 24f).apply {

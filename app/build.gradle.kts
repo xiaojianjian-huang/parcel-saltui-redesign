@@ -14,8 +14,8 @@ android {
         applicationId = "com.parcel.redesign"
         minSdk = 24
         targetSdk = 37
-        versionCode = 12
-        versionName = "2.8-layout-features"
+        versionCode = 13
+        versionName = "2.9-page-fixes"
     }
 
     compileOptions {
