@@ -14,8 +14,8 @@ android {
         applicationId = "com.parcel.redesign"
         minSdk = 24
         targetSdk = 37
-        versionCode = 19
-        versionName = "2.15-tap-area-back-size"
+        versionCode = 20
+        versionName = "2.16-back-arrow-plan-c"
     }
 
     compileOptions {

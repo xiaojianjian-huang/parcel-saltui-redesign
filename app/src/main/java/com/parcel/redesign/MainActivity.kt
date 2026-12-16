@@ -641,9 +641,9 @@ fun SettingsScreen(
             // 固定标题栏：返回按钮 + "设置"，上滑时不随内容滚动
             Row(modifier = Modifier.fillMaxWidth().background(colors.background).padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(modifier = Modifier.size(40.dp).clip(RoundedCornerShape(50)).clickable { nav.back() }, contentAlignment = Alignment.Center) {
-                    androidx.compose.material3.Icon(SaltIcons.Back, "返回", modifier = Modifier.size(16.dp), tint = colors.text)
+                    androidx.compose.material3.Icon(SaltIcons.Back, "返回", modifier = Modifier.size(22.dp), tint = colors.text)
                 }
-                Text("设置", style = SaltTheme.textStyles.main, color = colors.text, modifier = Modifier.padding(start = 8.dp))
+                Text("设置", style = SaltTheme.textStyles.main, color = colors.text, modifier = Modifier.padding(start = 2.dp))
             }
 
             // 可滚动内容
@@ -788,9 +788,9 @@ fun SubPage(title: String, nav: NavController, actions: (@Composable () -> Unit)
     Column(modifier = Modifier.fillMaxSize().background(colors.background).statusBarsPadding()) {
         Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(modifier = Modifier.size(40.dp).clip(RoundedCornerShape(50)).clickable { nav.back() }, contentAlignment = Alignment.Center) {
-                androidx.compose.material3.Icon(SaltIcons.Back, "返回", modifier = Modifier.size(16.dp), tint = colors.text)
+                androidx.compose.material3.Icon(SaltIcons.Back, "返回", modifier = Modifier.size(22.dp), tint = colors.text)
             }
-            Text(title, style = SaltTheme.textStyles.main, color = colors.text, modifier = Modifier.padding(start = 8.dp))
+            Text(title, style = SaltTheme.textStyles.main, color = colors.text, modifier = Modifier.padding(start = 2.dp))
             Spacer(modifier = Modifier.weight(1f))
             actions?.invoke()
         }
