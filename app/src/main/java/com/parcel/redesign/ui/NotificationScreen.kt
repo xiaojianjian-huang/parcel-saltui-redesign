@@ -72,19 +72,17 @@ fun NotificationScreen(nav: NavController, context: Context) {
             ItemSwitcher(
                 state = mainSwitch,
                 onChange = {
-                    if (it && !accessGranted) {
-                        openNotificationAccess(context)
+                    // 无论是否授权，都先保存总开关状态；未授权仅额外跳转授权页，不阻塞开关本身
+                    LegacyData.setMainSwitch(context, it)
+                    mainSwitch = it
+                    if (it) {
+                        if (!accessGranted) openNotificationAccess(context)
+                        try { android.service.notification.NotificationListenerService.requestRebind(
+                            ComponentName(context, ParcelNotificationListenerService::class.java)) } catch (_: Exception) {}
                     } else {
-                        LegacyData.setMainSwitch(context, it)
-                        mainSwitch = it
-                        if (it) {
-                            try { android.service.notification.NotificationListenerService.requestRebind(
-                                ComponentName(context, ParcelNotificationListenerService::class.java)) } catch (_: Exception) {}
-                        } else {
-                            // 主开关关闭时联动关闭所有第三方 App 开关
-                            pkgSwitches.keys.forEach { pkg -> LegacyData.setAppSwitch(context, pkg, false) }
-                            pkgSwitches = pkgSwitches.mapValues { false }.toMutableMap()
-                        }
+                        // 主开关关闭时联动关闭所有第三方 App 开关
+                        pkgSwitches.keys.forEach { pkg -> LegacyData.setAppSwitch(context, pkg, false) }
+                        pkgSwitches = pkgSwitches.mapValues { false }.toMutableMap()
                     }
                 },
                 text = "从第三方APP获取取件码",
@@ -130,7 +128,8 @@ fun NotificationScreen(nav: NavController, context: Context) {
                 ThirdPartyDefaults.WECHAT_PACKAGE to "微信（会话名）"
             ).forEach { (pkg, label) ->
                 ItemSwitcher(
-                    state = (pkgSwitches[pkg] ?: false) && mainSwitch,
+                    // state 只反映真实存储值，不再与 mainSwitch 做「与」运算（否则总开关关闭/未授权时永远打不开）
+                    state = pkgSwitches[pkg] ?: false,
                     onChange = {
                         if (!mainSwitch) {
                             Toast.makeText(context, "请先打开「从第三方APP获取取件码」总开关", Toast.LENGTH_SHORT).show()
