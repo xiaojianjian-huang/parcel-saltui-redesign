@@ -14,8 +14,8 @@ android {
         applicationId = "com.parcel.redesign"
         minSdk = 24
         targetSdk = 37
-        versionCode = 18
-        versionName = "2.14-alignment-back-ripple"
+        versionCode = 19
+        versionName = "2.15-tap-area-back-size"
     }
 
     compileOptions {

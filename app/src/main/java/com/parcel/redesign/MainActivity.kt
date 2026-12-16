@@ -385,8 +385,10 @@ fun HomeScreen(
                         val pendingCount = group.smsDataList.count { !it.isCompleted }
                         // 最左侧加号：自绘矢量，笔画粗细锁定 2dp 不随字号变化，横竖长度随文字缩放（标准 12dp / 老年 15dp）
                         val plusLen = (baseText.value / 16f * 12f).dp
+                        // 点击阴影区与最右侧勾选完全一致：图形仍按 plusLen 绘制保持原大小，仅放大可点击/水波纹范围
+                        val checkSize = (baseText.value / 16f * 24f).dp
                         Canvas(
-                            modifier = Modifier.size(plusLen + 6.dp)
+                            modifier = Modifier.size(checkSize + 8.dp)
                                 .clip(RoundedCornerShape(50))
                                 .clickable { nav.go(Screen.Add) }
                         ) {
@@ -403,7 +405,6 @@ fun HomeScreen(
                         Text("$pendingCount", fontSize = baseText, color = colors.subText)
                         Spacer(modifier = Modifier.width(12.dp))
                         // 最右侧勾选：一键全取该地址所有未取件快递；固定 24dp（老年模式同比放大）
-                        val checkSize = (baseText.value / 16f * 24f).dp
                         Box(
                             modifier = Modifier.size(checkSize + 8.dp).clip(RoundedCornerShape(50))
                                 .clickable {
@@ -508,7 +509,7 @@ fun HomeScreen(
                                 color = if (selected) colors.highlight else colors.subText,
                                 modifier = Modifier.clip(SaltTheme.shapes.medium).clickable {
                                     pagerScope.launch { pagerState.animateScrollToPage(i) }
-                                }.padding(horizontal = 12.dp, vertical = 4.dp)
+                                }.padding(horizontal = 20.dp, vertical = 10.dp)
                             )
                         }
                     }
@@ -640,7 +641,7 @@ fun SettingsScreen(
             // 固定标题栏：返回按钮 + "设置"，上滑时不随内容滚动
             Row(modifier = Modifier.fillMaxWidth().background(colors.background).padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(modifier = Modifier.size(40.dp).clip(RoundedCornerShape(50)).clickable { nav.back() }, contentAlignment = Alignment.Center) {
-                    androidx.compose.material3.Icon(SaltIcons.Back, "返回", tint = colors.text)
+                    androidx.compose.material3.Icon(SaltIcons.Back, "返回", modifier = Modifier.size(16.dp), tint = colors.text)
                 }
                 Text("设置", style = SaltTheme.textStyles.main, color = colors.text, modifier = Modifier.padding(start = 8.dp))
             }
@@ -787,7 +788,7 @@ fun SubPage(title: String, nav: NavController, actions: (@Composable () -> Unit)
     Column(modifier = Modifier.fillMaxSize().background(colors.background).statusBarsPadding()) {
         Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(modifier = Modifier.size(40.dp).clip(RoundedCornerShape(50)).clickable { nav.back() }, contentAlignment = Alignment.Center) {
-                androidx.compose.material3.Icon(SaltIcons.Back, "返回", tint = colors.text)
+                androidx.compose.material3.Icon(SaltIcons.Back, "返回", modifier = Modifier.size(16.dp), tint = colors.text)
             }
             Text(title, style = SaltTheme.textStyles.main, color = colors.text, modifier = Modifier.padding(start = 8.dp))
             Spacer(modifier = Modifier.weight(1f))
