@@ -192,6 +192,8 @@ object Store {
      *  编辑与删除需整组联动，避免残留导致重复显示。 */
     fun removeAllRulesBySms(ctx: Context, targetSms: String) {
         if (targetSms.isBlank()) return
+        // 表单快照随规则组一起删除，避免编辑/删除后残留旧填写数据
+        removeRuleForm(ctx, targetSms)
         val raw = getStr(ctx, "rule_meta", "{}")
         val o = try { JSONObject(raw) } catch (e: Exception) { JSONObject() }
         val main = ctx.getSharedPreferences(LegacyData.PREFS_MAIN, Context.MODE_PRIVATE)
@@ -210,6 +212,49 @@ object Store {
             o.remove(k)
         }
         saveStr(ctx, "rule_meta", o.toString())
+    }
+
+    // ---------- 规则填写表单快照（按短信原文索引，编辑规则时完整回填原始填写数据） ----------
+    /** 保存添加/编辑规则时用户填写的完整表单，key 为短信原文，便于再次编辑时原样回填 */
+    fun saveRuleForm(ctx: Context, sms: String, form: RuleForm) {
+        if (sms.isBlank()) return
+        val raw = getStr(ctx, "rule_forms", "{}")
+        val o = try { JSONObject(raw) } catch (e: Exception) { JSONObject() }
+        o.put(sms, JSONObject().apply {
+            put("code", form.code)
+            put("codeKeyword", form.codeKeyword)
+            put("address", form.address)
+            put("locker", form.locker)
+            put("compartment", form.compartment)
+            put("ignore", form.ignore)
+        })
+        saveStr(ctx, "rule_forms", o.toString())
+    }
+
+    /** 读取某条短信原文对应的填写表单快照 */
+    fun getRuleForm(ctx: Context, sms: String): RuleForm? {
+        if (sms.isBlank()) return null
+        val raw = getStr(ctx, "rule_forms", "{}")
+        return try {
+            val o = JSONObject(raw)
+            val f = o.optJSONObject(sms) ?: return null
+            RuleForm(
+                code = f.optString("code"),
+                codeKeyword = f.optString("codeKeyword"),
+                address = f.optString("address"),
+                locker = f.optString("locker"),
+                compartment = f.optString("compartment"),
+                ignore = f.optString("ignore")
+            )
+        } catch (e: Exception) { null }
+    }
+
+    fun removeRuleForm(ctx: Context, sms: String) {
+        if (sms.isBlank()) return
+        val raw = getStr(ctx, "rule_forms", "{}")
+        val o = try { JSONObject(raw) } catch (e: Exception) { JSONObject() }
+        o.remove(sms)
+        saveStr(ctx, "rule_forms", o.toString())
     }
 
     // ---------- 运行日志 ----------
@@ -287,6 +332,16 @@ data class ParseEdit(
     val address: String,
     val lockerNumber: String = "",
     val compartmentNumber: String = ""
+)
+
+/** 添加/编辑规则时用户填写的完整表单快照（编辑时原样回填，在此基础修改） */
+data class RuleForm(
+    val code: String = "",
+    val codeKeyword: String = "",
+    val address: String = "",
+    val locker: String = "",
+    val compartment: String = "",
+    val ignore: String = ""
 )
 
 data class SmsModelJson(val id: String, val body: String, val timestamp: Long)

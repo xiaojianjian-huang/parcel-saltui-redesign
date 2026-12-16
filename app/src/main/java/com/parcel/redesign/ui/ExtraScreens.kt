@@ -5,8 +5,12 @@ import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
@@ -14,31 +18,128 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.moriafly.salt.ui.*
 import com.moriafly.salt.ui.dialog.InputDialog
+import com.moriafly.salt.ui.popup.PopupActionMenu
+import com.moriafly.salt.ui.popup.popupMenuAnchor
+import com.moriafly.salt.ui.popup.rememberPopupMenuAnchor
 import com.moriafly.salt.ui.screen.ScreenCard
 import com.parcel.redesign.NavController
 import com.parcel.redesign.LabeledEdit
 import com.parcel.redesign.SubPage
 import com.parcel.redesign.data.LegacyData
+import com.parcel.redesign.data.Repository
+import com.parcel.redesign.data.RuleForm
 import com.parcel.redesign.data.Store
 import java.util.regex.Pattern
 
+/** 取件地址输入行：与「取件码」同字号的小标签 + 可编辑输入框 + 右侧下拉小箭头。
+ *  点箭头弹出已有地址列表直接选择；输入框本身仍可手动输入。
+ *  label/hint 对齐 SaltUI 的 LabeledEdit 排版，去掉多余说明文字。 */
+@OptIn(UnstableSaltUiApi::class)
+@Composable
+fun AddressEditField(
+    text: String,
+    onChange: (String) -> Unit,
+    hint: String = "",
+    existingAddresses: List<String> = emptyList()
+) {
+    val anchor = rememberPopupMenuAnchor()
+    var expanded by remember { mutableStateOf(false) }
+    Column(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+        Text(
+            "取件地址",
+            style = SaltTheme.textStyles.sub,
+            color = SaltTheme.colors.subText,
+            modifier = Modifier.padding(horizontal = SaltTheme.dimens.padding, vertical = 2.dp)
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = SaltTheme.dimens.padding),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(modifier = Modifier.weight(1f)) {
+                ItemEdit(text = text, onChange = onChange, hint = hint)
+            }
+            Spacer(modifier = Modifier.width(4.dp))
+            Box(
+                modifier = Modifier.size(36.dp).clip(SaltTheme.shapes.medium)
+                    .popupMenuAnchor(anchor)
+                    .clickable { anchor.open { expanded = true } },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    Icons.Default.ArrowDropDown,
+                    contentDescription = "选择已有地址",
+                    tint = SaltTheme.colors.subText,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        }
+    }
+    PopupActionMenu(
+        expanded = expanded,
+        onDismissRequest = { expanded = false },
+        anchor = anchor
+    ) {
+        if (existingAddresses.isEmpty()) {
+            radioItem(
+                text = { Text("暂无已有地址，请手动输入", color = SaltTheme.colors.subText) },
+                selected = false,
+                onClick = { expanded = false }
+            )
+        } else {
+            existingAddresses.forEach { addr ->
+                radioItem(
+                    text = { Text(addr, color = SaltTheme.colors.text) },
+                    selected = text == addr,
+                    onClick = { onChange(addr); expanded = false }
+                )
+            }
+        }
+    }
+}
+
 /** 添加/编辑解析规则页（移植自原项目 AddRuleScreen）
- *  editType 非空时为编辑模式：带入原规则值，点「保存修改」先删旧规则再写入新规则。
- *  无论新增或编辑，都只在手动点击底部按钮时才真正写入，点「取消」直接返回不写入。 */
+ *  editType 非空时为编辑模式：优先从表单快照完整回填原短信与原填写数据，在此基础上修改；
+ *  没有快照的旧规则再用短信原文重新识别补全，并把原规则值预填回对应输入框。
+ *  点「保存修改」先删旧规则再写入新规则；无论新增或编辑，都只在手动点击底部按钮时才真正写入。 */
 @OptIn(UnstableSaltUiApi::class)
 @Composable
 fun AddRuleScreen(
     nav: NavController, context: Context, message: String = "",
-    editType: String = "", editValue: String = "", onAdded: () -> Unit
+    editType: String = "", editValue: String = "",
+    existingAddresses: List<String> = emptyList(),
+    onAdded: () -> Unit
 ) {
     val isEdit = editType.isNotBlank()
     val displayName = if (isEdit) Store.getRuleMeta(context, editType, editValue).second else ""
     var sms by remember { mutableStateOf(message) }
-    // 编辑模式：把原规则值预填回对应输入框，方便修改
-    var code by remember { mutableStateOf(if (editType == "code") editValue else "") }
-    var codeKeyword by remember { mutableStateOf(if (editType == "codeKeyword") editValue else "") }
-    var address by remember { mutableStateOf(if (editType == "address") editValue else "") }
-    var ignore by remember { mutableStateOf(if (editType == "ignoreKeywords") editValue else "") }
+
+    // 编辑模式：优先读表单快照，完整还原「原来填写的数据」；旧规则无快照则重新识别短信补全
+    val restored = remember {
+        if (isEdit) {
+            val form = Store.getRuleForm(context, message)
+            val parsed = try { Repository.buildParser(context).parseSms(message) } catch (_: Exception) { null }
+            RuleForm(
+                code = form?.code?.takeIf { it.isNotBlank() }
+                    ?: parsed?.code?.takeIf { it.isNotBlank() }
+                    ?: if (editType == "code") editValue else "",
+                codeKeyword = form?.codeKeyword?.takeIf { it.isNotBlank() }
+                    ?: if (editType == "codeKeyword") editValue else "",
+                address = form?.address?.takeIf { it.isNotBlank() }
+                    ?: parsed?.address?.takeIf { it.isNotBlank() }
+                    ?: if (editType == "address") editValue else "",
+                locker = form?.locker ?: parsed?.lockerNumber ?: "",
+                compartment = form?.compartment ?: parsed?.compartmentNumber ?: "",
+                ignore = form?.ignore?.takeIf { it.isNotBlank() }
+                    ?: if (editType == "ignoreKeywords") editValue else ""
+            )
+        } else RuleForm()
+    }
+    var code by remember { mutableStateOf(restored.code) }
+    var codeKeyword by remember { mutableStateOf(restored.codeKeyword) }
+    var address by remember { mutableStateOf(restored.address) }
+    var locker by remember { mutableStateOf(restored.locker) }
+    var compartment by remember { mutableStateOf(restored.compartment) }
+    var ignore by remember { mutableStateOf(restored.ignore) }
 
     val canAdd = (address.isNotBlank() && (sms.contains(address) || isEdit)) ||
             (code.isNotBlank() && (sms.contains(code) || isEdit)) ||
@@ -57,9 +158,9 @@ fun AddRuleScreen(
 
     SubPage(if (isEdit) "编辑规则" else "添加规则", nav) {
         ItemOuterTip(text = if (isEdit)
-            "已带入该规则对应的短信原文，修改规则内容后点「保存修改」生效；点「取消」放弃本次修改。"
+            "已带入原短信原文与原来填写的数据，可在此基础上修改；点「保存修改」生效，点「取消」放弃。"
         else
-            "短信原文自动带入，复制其中的取件码或地址填入生成解析规则；只有点「添加规则」后才会写入。")
+            "短信原文自动带入，可粘贴短信识别或直接填写；只有点「添加规则」后才会写入。")
         ItemOuterTitle(text = "短信原文")
         ScreenCard {
             LabeledEdit(
@@ -73,7 +174,9 @@ fun AddRuleScreen(
         ScreenCard {
             LabeledEdit(label = "取件码", text = code, onChange = { code = it }, hint = "如 5-3-8021")
             LabeledEdit(label = "取件码关键词", text = codeKeyword, onChange = { codeKeyword = it }, hint = "取件码前缀关键词")
-            LabeledEdit(label = "取件地址", text = address, onChange = { address = it }, hint = "如 3号快递柜")
+            AddressEditField(text = address, onChange = { address = it }, hint = "如 3号快递柜", existingAddresses = existingAddresses)
+            LabeledEdit(label = "柜机号", text = locker, onChange = { locker = it }, hint = "选填")
+            LabeledEdit(label = "格口", text = compartment, onChange = { compartment = it }, hint = "选填")
             LabeledEdit(label = "忽略关键词", text = ignore, onChange = { ignore = it }, hint = "不解析关键词")
         }
         Spacer(modifier = Modifier.height(16.dp))
@@ -117,6 +220,14 @@ fun AddRuleScreen(
                         }
                         if (codeKeyword.isNotBlank()) addRule("codeKeyword", codeKeyword.trim())
                         if (ignore.isNotBlank()) addRule("ignoreKeywords", ignore.trim())
+                        // 保存完整填写表单快照，再次编辑时原样回填全部数据（含柜机号/格口）
+                        if (sms.isNotBlank()) {
+                            Store.saveRuleForm(context, sms.trim(), RuleForm(
+                                code = code.trim(), codeKeyword = codeKeyword.trim(),
+                                address = address.trim(), locker = locker.trim(),
+                                compartment = compartment.trim(), ignore = ignore.trim()
+                            ))
+                        }
                         Toast.makeText(context, if (isEdit) "规则已更新" else "规则已添加", Toast.LENGTH_SHORT).show()
                         onAdded()
                         nav.back()

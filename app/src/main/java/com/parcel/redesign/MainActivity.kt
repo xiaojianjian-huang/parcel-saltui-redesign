@@ -58,6 +58,7 @@ import com.moriafly.salt.ui.icons.ChevronRight
 import com.moriafly.salt.ui.icons.ArrowBack
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MoreVert
+import com.parcel.redesign.ui.AddressEditField
 
 class MainActivity : ComponentActivity() {
     // 用可变状态承载跳转意图，onNewIntent（singleTop 复用实例）时也能响应
@@ -221,7 +222,9 @@ fun ParcelApp(context: Context, goAddState: MutableState<Boolean> = mutableState
                 Screen.About -> AboutScreen(nav, context)
                 Screen.Notification -> com.parcel.redesign.ui.NotificationScreen(nav, context)
                 Screen.AddRule -> com.parcel.redesign.ui.AddRuleScreen(nav, context, ruleMessage,
-                    editType = ruleEditType, editValue = ruleEditValue, onAdded = { refresh() })
+                    editType = ruleEditType, editValue = ruleEditValue,
+                    existingAddresses = result.successful.map { it.address }.distinct().sorted(),
+                    onAdded = { refresh() })
             }
         }
     }
@@ -851,26 +854,13 @@ fun AddScreen(nav: NavController, context: Context, existingAddresses: List<Stri
         ItemOuterTitle(text = if (recognized) "识别结果（已识别）" else "识别结果")
         ScreenCard {
             LabeledEdit(label = "取件码", text = editCode, onChange = { editCode = it }, hint = "如 5-3-8021")
-            // 取件地址：与「显示与布局 → 地址显示方式」同款的 ItemDropdown（同款下拉箭头 + 同款 mini 弹窗）
-            ItemDropdown(
-                text = "取件地址",
-                value = editAddress.ifBlank { "点此选择或下方手动输入" },
-                sub = "点击选择已有地址"
-            ) {
-                if (existingAddresses.isEmpty()) {
-                    PopupMenuItem(onClick = { state.dismiss() }, selected = false,
-                        text = "暂无已有地址，请在下方手动输入")
-                } else {
-                    existingAddresses.forEach { addr ->
-                        PopupMenuItem(
-                            onClick = { editAddress = addr; state.dismiss() },
-                            selected = editAddress == addr,
-                            text = addr
-                        )
-                    }
-                }
-            }
-            LabeledEdit(label = "地址（可手动修改）", text = editAddress, onChange = { editAddress = it }, hint = "如菜鸟驿站")
+            // 取件地址：与「取件码」同字号的小标签 + 输入框 + 右侧下拉小箭头，去掉多余说明文字
+            AddressEditField(
+                text = editAddress,
+                onChange = { editAddress = it },
+                hint = "如菜鸟驿站",
+                existingAddresses = existingAddresses
+            )
             LabeledEdit(label = "柜机号", text = editLocker, onChange = { editLocker = it }, hint = "选填")
             LabeledEdit(label = "格口", text = editCompartment, onChange = { editCompartment = it }, hint = "选填")
         }

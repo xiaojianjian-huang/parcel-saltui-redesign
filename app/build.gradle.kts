@@ -14,8 +14,8 @@ android {
         applicationId = "com.parcel.redesign"
         minSdk = 24
         targetSdk = 37
-        versionCode = 16
-        versionName = "2.12-dropdown-more-rules"
+        versionCode = 17
+        versionName = "2.13-address-field-and-rule-form"
     }
 
     compileOptions {
