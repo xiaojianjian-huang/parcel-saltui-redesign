@@ -98,7 +98,9 @@ class SmsParser {
             val m2 = compartmentAfterLockerPattern.matcher(sms)
             if (m2.find()) {
                 val c = m2.group(1) ?: ""
-                if (!unitAfterNumberPattern.matcher(c).find()) return@run c
+                // 对齐原项目：校验匹配文本「之后」是否为时长/费用单位，排除「7号柜36小时免费」误判为格口
+                val after = sms.substring(m2.end())
+                if (c.isNotEmpty() && !unitAfterNumberPattern.matcher(after).find()) return@run c
             }
             ""
         }
@@ -115,6 +117,10 @@ class SmsParser {
             }
         }
 
+        // 对齐原项目：移除地址里的标点符号与「取件」字样，避免标点被并进地址
+        // （如「地址：幸福小区，取件」→「幸福小区」，而非「幸福小区，」）
+        foundAddress = foundAddress.replace(Regex("[,，。“”\"'」』]"), "")
+        foundAddress = foundAddress.replace("取件", "")
         foundAddress = foundAddress.trim()
         foundCode = foundCode.trim()
         val success = foundAddress.isNotBlank() && foundCode.isNotBlank()

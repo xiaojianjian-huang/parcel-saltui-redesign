@@ -121,6 +121,33 @@ object Store {
         saveStr(ctx, "code_notes", o.toString())
     }
 
+    // ---------- 取件完成时间（用于「隐藏已取件记录」按时间过滤） ----------
+    fun getCompleteTimes(ctx: Context): Map<String, Long> {
+        val raw = getStr(ctx, "complete_times", "{}")
+        return try {
+            val o = JSONObject(raw)
+            val map = mutableMapOf<String, Long>()
+            o.keys().forEach { key -> map[key] = o.getLong(key) }
+            map
+        } catch (e: Exception) { emptyMap() }
+    }
+
+    fun saveCompleteTime(ctx: Context, id: String, ts: Long) {
+        val map = getCompleteTimes(ctx).toMutableMap()
+        map[id] = ts
+        val o = JSONObject()
+        map.forEach { (k, v) -> o.put(k, v) }
+        saveStr(ctx, "complete_times", o.toString())
+    }
+
+    fun removeCompleteTime(ctx: Context, id: String) {
+        val map = getCompleteTimes(ctx).toMutableMap()
+        map.remove(id)
+        val o = JSONObject()
+        map.forEach { (k, v) -> o.put(k, v) }
+        saveStr(ctx, "complete_times", o.toString())
+    }
+
     // ---------- 运行日志 ----------
     fun addLog(ctx: Context, text: String) {
         val raw = getStr(ctx, "logs", "[]")
@@ -144,6 +171,58 @@ object Store {
     }
 
     fun clearLogs(ctx: Context) = saveStr(ctx, "logs", "[]")
+
+    // ---------- 手动编辑覆盖（按短信 id 存解析结果，编辑后优先使用） ----------
+    fun getEdits(ctx: Context): Map<String, ParseEdit> {
+        val raw = getStr(ctx, "parse_edits", "{}")
+        return try {
+            val obj = JSONObject(raw)
+            val map = linkedMapOf<String, ParseEdit>()
+            val it = obj.keys()
+            while (it.hasNext()) {
+                val k = it.next()
+                val o = obj.getJSONObject(k)
+                map[k] = ParseEdit(
+                    o.optString("code", ""), o.optString("address", ""),
+                    o.optString("locker", ""), o.optString("compartment", "")
+                )
+            }
+            map
+        } catch (e: Exception) { emptyMap() }
+    }
+
+    fun saveEdit(ctx: Context, id: String, edit: ParseEdit) {
+        val map = getEdits(ctx).toMutableMap()
+        map[id] = edit
+        val obj = JSONObject()
+        map.forEach { (k, v) ->
+            obj.put(k, JSONObject().apply {
+                put("code", v.code); put("address", v.address)
+                put("locker", v.lockerNumber); put("compartment", v.compartmentNumber)
+            })
+        }
+        saveStr(ctx, "parse_edits", obj.toString())
+    }
+
+    fun removeEdit(ctx: Context, id: String) {
+        val map = getEdits(ctx).toMutableMap(); map.remove(id)
+        val obj = JSONObject()
+        map.forEach { (k, v) ->
+            obj.put(k, JSONObject().apply {
+                put("code", v.code); put("address", v.address)
+                put("locker", v.lockerNumber); put("compartment", v.compartmentNumber)
+            })
+        }
+        saveStr(ctx, "parse_edits", obj.toString())
+    }
 }
+
+/** 用户手动编辑后的解析结果覆盖 */
+data class ParseEdit(
+    val code: String,
+    val address: String,
+    val lockerNumber: String = "",
+    val compartmentNumber: String = ""
+)
 
 data class SmsModelJson(val id: String, val body: String, val timestamp: Long)

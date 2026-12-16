@@ -14,8 +14,8 @@ android {
         applicationId = "com.parcel.redesign"
         minSdk = 24
         targetSdk = 37
-        versionCode = 2
-        versionName = "1.0-functional"
+        versionCode = 11
+        versionName = "2.7-ui-freeze-rules"
     }
 
     compileOptions {
@@ -37,6 +37,11 @@ android {
 dependencies {
     implementation("io.github.moriafly:salt-ui:3.1.0")
     implementation("androidx.activity:activity-compose:1.12.2")
+    implementation("androidx.core:core-ktx:1.19.1")
+    implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.9.0")
+    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.9.0")
+    implementation("androidx.work:work-runtime-ktx:2.9.1")
+    implementation("io.nayuki:qrcodegen:1.8.0")
     implementation("org.jetbrains.compose.foundation:foundation:1.13.0")
     implementation("org.jetbrains.compose.runtime:runtime:1.13.0")
     implementation("org.jetbrains.compose.ui:ui:1.13.0")

@@ -1,0 +1,184 @@
+package com.parcel.redesign.service
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.Service
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.os.Build
+import android.os.Bundle
+import android.service.notification.NotificationListenerService
+import android.service.notification.StatusBarNotification
+import android.util.Log
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import com.parcel.redesign.R
+import com.parcel.redesign.data.LegacyData
+import com.parcel.redesign.data.SmsModelJson
+import com.parcel.redesign.data.ThirdPartyDefaults
+import com.parcel.redesign.util.ACTION_CUSTOM_SMS_ADDED
+import com.parcel.redesign.util.LegacySmsUtil
+import com.parcel.redesign.util.SmsParser
+import com.parcel.redesign.util.loadCustomRulesToParser
+
+/** 通知监听服务：从第三方 App 通知中提取取件码（移植自原项目） */
+class ParcelNotificationListenerService : NotificationListenerService() {
+
+    companion object {
+        private val lock = Any()
+        @Volatile private var lastContent: String? = null
+        @Volatile private var lastTs: Long = 0L
+        private val executor = java.util.concurrent.Executors.newSingleThreadExecutor()
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        super.onStartCommand(intent, flags, startId)
+        return START_STICKY
+    }
+
+    override fun onListenerDisconnected() {
+        super.onListenerDisconnected()
+        val enabled = NotificationManagerCompat.getEnabledListenerPackages(applicationContext)
+            .contains(applicationContext.packageName)
+        if (enabled) requestRebind(ComponentName(this, ParcelNotificationListenerService::class.java))
+    }
+
+    override fun onListenerConnected() {
+        super.onListenerConnected()
+        try {
+            val channelId = "parcel_notify_channel"
+            if (Build.VERSION.SDK_INT >= 26) {
+                val mgr = getSystemService(NotificationManager::class.java)
+                if (mgr?.getNotificationChannel(channelId) == null) {
+                    val ch = NotificationChannel(channelId, "监听状态", NotificationManager.IMPORTANCE_MIN)
+                    ch.setShowBadge(false); ch.enableLights(false); ch.enableVibration(false)
+                    mgr?.createNotificationChannel(ch)
+                }
+            }
+            val notif = NotificationCompat.Builder(this, channelId)
+                .setOngoing(true)
+                .setSmallIcon(R.drawable.ic_notification)
+                .setContentTitle("取件通知监听")
+                .setContentText("监听已开启")
+                .setPriority(NotificationCompat.PRIORITY_MIN)
+                .build()
+            startForeground(1001, notif)
+        } catch (_: Exception) {}
+    }
+
+    override fun onNotificationPosted(sbn: StatusBarNotification) {
+        val context = applicationContext
+        try {
+            val pkg = sbn.packageName ?: return
+            if (!LegacyData.isMainSwitchEnabled(context)) return
+            val extras = sbn.notification.extras
+            val title = extras.getString(Notification.EXTRA_TITLE) ?: ""
+            val conversationTitle = extras.getString(Notification.EXTRA_CONVERSATION_TITLE) ?: ""
+            val subText = extras.getString(Notification.EXTRA_SUB_TEXT) ?: ""
+            val text = extractNotificationText(extras)
+            when (pkg) {
+                ThirdPartyDefaults.PDD_PACKAGE, ThirdPartyDefaults.DOUYIN_PACKAGE, ThirdPartyDefaults.XHS_PACKAGE -> {
+                    if (LegacyData.isAppSwitchEnabled(context, pkg) &&
+                        title == LegacyData.getTitleForPackage(context, pkg, ThirdPartyDefaults.defaultTitleFor(pkg))
+                    ) {
+                        LegacyData.addLog(context, "$pkg 通知: $text")
+                        addNotificationAsCustomSmsIfNotInInboxDelayed(context, text)
+                    }
+                }
+                ThirdPartyDefaults.WECHAT_PACKAGE -> {
+                    if (LegacyData.isAppSwitchEnabled(context, pkg)) {
+                        val titles = LegacyData.getTitlesForPackage(context, pkg, 5, ThirdPartyDefaults.WECHAT_DEFAULT_FIRST)
+                        val saved = titles.filter { it.isNotBlank() }.map { it.trim() }
+                        val candidates = listOf(title, conversationTitle, subText, sbn.notification.tickerText?.toString() ?: "")
+                            .map { it.trim() }.filter { it.isNotEmpty() }
+                        val matched = saved.isNotEmpty() && candidates.any { cand -> saved.any { it == cand } }
+                        if (matched && text.isNotBlank() && shouldSaveBasedOnParse(context, text)) {
+                            addNotificationAsCustomSmsIfNotInInboxDelayed(context, text)
+                        }
+                    }
+                }
+                else -> {
+                    if (sbn.isOngoing) return
+                    if (pkg == context.packageName) return
+                    if (LegacyData.getSystemSmsNotifySwitch(context) && LegacyData.getSystemSmsPackages(context).contains(pkg)) {
+                        if (text.isNotBlank()) {
+                            LegacyData.addLog(context, "短信通知: $text")
+                            addNotificationAsCustomSmsIfNotInInboxDelayed(context, text)
+                        }
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            Log.e("ParcelNotifyService", "通知处理出错: ${e.message}")
+            LegacyData.addLog(context, "通知处理出错: ${e.message}")
+        }
+    }
+
+    private fun addNotificationAsCustomSms(context: Context, content: String) {
+        val now = System.currentTimeMillis()
+        LegacyData.addCustomSms(context, SmsModelJson(now.toString(), LegacySmsUtil.CUSTOM_SMS_PREFIX + content, now))
+        try {
+            val intent = Intent(ACTION_CUSTOM_SMS_ADDED).setPackage(context.packageName)
+            context.sendBroadcast(intent)
+        } catch (e: Exception) {
+            LegacyData.addLog(context, "通知广播失败: ${e.message}")
+        }
+    }
+
+    private fun addNotificationAsCustomSmsIfNotInInboxDelayed(context: Context, content: String) {
+        synchronized(lock) {
+            val now = System.currentTimeMillis()
+            val prev = lastContent
+            if (prev != null && prev == content && (now - lastTs) < 2000L) return
+            lastContent = content; lastTs = now
+        }
+        executor.execute {
+            try { Thread.sleep(1000L) } catch (_: Exception) {}
+            val exists = try { LegacySmsUtil.inboxContainsBodyRecent(context, content, 12 * 60 * 60 * 1000L) } catch (_: Exception) { false }
+            if (!exists) {
+                addNotificationAsCustomSms(context, content)
+                LegacyData.addLog(context, "通知保存: $content")
+            } else {
+                LegacyData.addLog(context, "通知文本已在短信箱，跳过保存: $content")
+            }
+        }
+    }
+
+    private fun shouldSaveBasedOnParse(context: Context, content: String): Boolean {
+        if (content.isBlank()) return false
+        return try {
+            val parser = SmsParser()
+            loadCustomRulesToParser(context, parser)
+            parser.parseSms(content).success
+        } catch (e: Exception) {
+            LegacyData.addLog(context, "通知解析出错: ${e.message}")
+            false
+        }
+    }
+
+    private fun extractNotificationText(extras: Bundle): String {
+        val main = (extras.getCharSequence(Notification.EXTRA_BIG_TEXT)
+            ?: extras.getCharSequence(Notification.EXTRA_TEXT)
+            ?: extras.getCharSequence("android.text"))?.toString()
+        if (!main.isNullOrBlank()) return main
+        val lines = extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)
+            ?: extras.getCharSequenceArray("android.textLines")
+        val fromLines = lines?.mapNotNull { it?.toString() }?.lastOrNull { it.isNotBlank() }
+        if (!fromLines.isNullOrBlank()) return fromLines
+        val messages = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            extras.getParcelableArray("android.messages", Bundle::class.java)
+        } else {
+            @Suppress("DEPRECATION") extras.getParcelableArray("android.messages")
+        }
+        val lastMsgText = messages?.lastOrNull()?.let { it as? Bundle }?.getCharSequence("text")?.toString()
+        if (!lastMsgText.isNullOrBlank()) return lastMsgText
+        return ""
+    }
+
+    override fun onDestroy() {
+        try { stopForeground(Service.STOP_FOREGROUND_REMOVE) } catch (_: Exception) {}
+        super.onDestroy()
+    }
+}

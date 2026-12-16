@@ -1,0 +1,97 @@
+package com.parcel.redesign.widget
+
+import android.app.PendingIntent
+import android.appwidget.AppWidgetManager
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.util.Log
+import android.widget.RemoteViews
+import com.parcel.redesign.MainActivity
+import com.parcel.redesign.R
+import com.parcel.redesign.data.LegacyData
+import com.parcel.redesign.data.Repository
+import com.parcel.redesign.data.SmsData
+import com.parcel.redesign.data.SmsModel
+import com.parcel.redesign.util.formatCode
+
+/** 桌面小部件统一刷新器：2×2 显示「待取件数量 + 按地址分组的取件码」，无圆圈、无加号 */
+object WidgetRefresher {
+
+    const val ACTION_WIDGET_COMPLETE = "com.parcel.redesign.WIDGET_COMPLETE"
+    const val EXTRA_SMS_ID = "sms_id"
+    const val EXTRA_SMS_TS = "sms_ts"
+
+    fun refreshAll(context: Context) {
+        try {
+            val mgr = AppWidgetManager.getInstance(context)
+            val ids = mgr.getAppWidgetIds(ComponentName(context, ParcelWidget::class.java))
+            if (ids.isNotEmpty()) refresh(context, mgr, ids)
+        } catch (e: Exception) {
+            Log.e("WidgetRefresher", "refreshAll: ${e.message}")
+        }
+    }
+
+    fun refresh(
+        context: Context,
+        mgr: AppWidgetManager,
+        appWidgetIds: IntArray
+    ) {
+        // 数据源统一走 Repository：系统短信 + 手动添加 + 编辑覆盖 + 归类 + 完成态（与 App 内一致）
+        val parcels = try {
+            Repository.loadProcessResult(context).parcels
+        } catch (e: Exception) {
+            Log.e("WidgetRefresher", "load: ${e.message}")
+            emptyList()
+        }
+        val pending = parcels.flatMap { it.smsDataList }.filterNot { it.isCompleted }
+        // 按地址分组：每个地址一行标题，其下所有取件码依次列出
+        val pendingSet = pending.map { it.id }.toSet()
+        val groups = parcels.mapNotNull { parcel ->
+            val items = parcel.smsDataList.filter { !it.isCompleted && it.id in pendingSet }
+            if (items.isEmpty()) null else parcel.address.trim() to items
+        }
+        appWidgetIds.forEach { id -> populate(context, mgr, id, pending.size, groups) }
+    }
+
+    private fun populate(
+        context: Context,
+        mgr: AppWidgetManager,
+        id: Int,
+        pendingCount: Int,
+        groups: List<Pair<String, List<SmsData>>>
+    ) {
+        try {
+            val scale = if (LegacyData.getSeniorMode(context)) 2.0f else 1.0f
+            // 简单布局：数量在上，下方按「地址 / 该地址下所有取件码」分组显示
+            val views = RemoteViews(context.packageName, R.layout.widget_layout)
+            views.setTextViewText(R.id.parcel_num, pendingCount.toString())
+            views.setTextViewTextSize(R.id.parcel_num, android.util.TypedValue.COMPLEX_UNIT_SP, 24f * scale)
+
+            val lines = mutableListOf<String>()
+            groups.forEach { (address, items) ->
+                if (address.isNotEmpty()) lines.add(address)
+                items.forEach { d -> lines.add(formatCode(d.code)) }
+            }
+            views.setTextViewText(R.id.widget_codes_all, lines.joinToString("\n"))
+            // 整卡点击打开应用
+            views.setOnClickPendingIntent(R.id.widget_container, openApp(context))
+            mgr.updateAppWidget(id, views)
+        } catch (e: Exception) {
+            Log.e("WidgetRefresher", "populate: ${e.message}")
+        }
+    }
+
+    /** 兼容旧广播：保留标记完成入口，实际界面已不再提供圆圈点击 */
+    fun handleComplete(context: Context, intent: Intent) {
+        val sid = intent.getStringExtra(EXTRA_SMS_ID) ?: return
+        val ts = intent.getLongExtra(EXTRA_SMS_TS, 0L)
+        Repository.toggleCompleted(context, SmsModel(sid, "", ts))
+        refreshAll(context)
+    }
+
+    private fun flags() = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+
+    private fun openApp(context: Context): PendingIntent =
+        PendingIntent.getActivity(context, 100, Intent(context, MainActivity::class.java), flags())
+}

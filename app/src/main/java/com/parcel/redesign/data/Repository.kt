@@ -13,21 +13,22 @@ object Repository {
 
     fun buildParser(ctx: Context): SmsParser {
         val p = SmsParser()
-        Store.getSet(ctx, "address").forEach { p.addCustomAddressPattern(it) }
-        Store.getSet(ctx, "code").forEach { p.addCustomCodePattern(it) }
-        Store.getSet(ctx, "codeKeyword").forEach { p.addCustomCodeKeyword(it) }
-        Store.getSet(ctx, "ignoreKeywords").forEach { p.addIgnoreKeyword(it) }
+        // 合并两个数据源的规则：MyPrefs（原项目/新增规则）与 parcel_design_prefs（旧版规则）
+        val rules = listOf("address", "code", "codeKeyword", "ignoreKeywords").associateWith { key ->
+            (LegacyData.getCustomList(ctx, key) + Store.getSet(ctx, key)).filter { it.isNotBlank() }
+        }
+        rules["address"]?.forEach { p.addCustomAddressPattern(it) }
+        rules["code"]?.forEach { p.addCustomCodePattern(it) }
+        rules["codeKeyword"]?.forEach { p.addCustomCodeKeyword(it) }
+        rules["ignoreKeywords"]?.forEach { p.addIgnoreKeyword(it) }
+        // 以设置页开关为准：关闭后不再优先把「N号柜」识别为取件地址
         p.preferLockerAddress = Store.getBool(ctx, "prefer_locker", true)
         return p
     }
 
     fun loadProcessResult(ctx: Context): ProcessResult {
-        val daysFilter = when (Store.getStr(ctx, "filter", "全部")) {
-            "近 3 天" -> 3
-            "近 7 天" -> 7
-            "近 30 天" -> 30
-            else -> 0
-        }
+        val daysFilter = Regex("近 (\\d+) 天")
+            .find(Store.getStr(ctx, "filter", "全部"))?.groupValues?.get(1)?.toIntOrNull() ?: 0
         val system = SmsUtil.readSms(ctx, daysFilter)
         val custom = Store.getCustomSms(ctx).map { SmsModel(it.id, it.body, it.timestamp) }
         val all = system + custom
@@ -35,7 +36,8 @@ object Repository {
             all,
             buildParser(ctx),
             Store.getSet(ctx, "completedIds").toList(),
-            Store.getAddressMappings(ctx)
+            Store.getAddressMappings(ctx),
+            Store.getEdits(ctx)
         )
     }
 
@@ -43,14 +45,19 @@ object Repository {
         messages: List<SmsModel>,
         parser: SmsParser,
         completedIds: List<String>,
-        mappings: Map<String, String>
+        mappings: Map<String, String>,
+        edits: Map<String, ParseEdit> = emptyMap()
     ): ProcessResult {
         val success = mutableListOf<SmsData>()
         val map = linkedMapOf<String, ParcelData>()
         val failed = mutableListOf<SmsModel>()
 
         messages.forEach { sms ->
-            val r = parser.parseSms(sms.body)
+            // 优先使用用户手动编辑后的解析结果
+            val r = edits[sms.id]?.let { e ->
+                ParseResult(e.address, e.code, e.lockerNumber,
+                    e.address.isNotBlank() && e.code.isNotBlank(), e.compartmentNumber)
+            } ?: parser.parseSms(sms.body)
             if (r.success) {
                 val key = "${sms.id}_${sms.timestamp}"
                 val groupAddr = mappings[r.address] ?: r.address
@@ -97,8 +104,10 @@ object Repository {
         val set = Store.getSet(ctx, "completedIds")
         if (set.contains(key) || set.contains(sms.id)) {
             set.remove(key); set.remove(sms.id)
+            Store.removeCompleteTime(ctx, key)
         } else {
             set.add(key)
+            Store.saveCompleteTime(ctx, key, System.currentTimeMillis())
         }
         Store.saveSet(ctx, "completedIds", set)
     }
@@ -106,5 +115,19 @@ object Repository {
     fun isCompleted(ctx: Context, sms: SmsModel): Boolean {
         val set = Store.getSet(ctx, "completedIds")
         return set.contains("${sms.id}_${sms.timestamp}") || set.contains(sms.id)
+    }
+
+    /** 一键全取：把传入的所有短信标记为已取件（用于地址栏勾选） */
+    fun markAllCompleted(ctx: Context, smsList: List<SmsModel>) {
+        val set = Store.getSet(ctx, "completedIds")
+        val now = System.currentTimeMillis()
+        smsList.forEach { sms ->
+            val key = "${sms.id}_${sms.timestamp}"
+            if (!set.contains(key) && !set.contains(sms.id)) {
+                set.add(key)
+                Store.saveCompleteTime(ctx, key, now)
+            }
+        }
+        Store.saveSet(ctx, "completedIds", set)
     }
 }

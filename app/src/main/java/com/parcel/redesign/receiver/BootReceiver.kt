@@ -1,0 +1,51 @@
+package com.parcel.redesign.receiver
+
+import android.content.BroadcastReceiver
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.os.Build
+import androidx.core.app.NotificationManagerCompat
+import com.parcel.redesign.data.LegacyData
+import com.parcel.redesign.service.ParcelNotificationListenerService
+import com.parcel.redesign.widget.WidgetRefresher
+import com.parcel.redesign.worker.NotificationListenerHealthWorker
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
+import java.util.concurrent.TimeUnit
+
+/** 开机/升级后恢复监听与小部件（移植自原项目） */
+class BootReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent?) {
+        try {
+            val action = intent?.action ?: return
+            if (action != Intent.ACTION_BOOT_COMPLETED && action != Intent.ACTION_USER_UNLOCKED &&
+                action != Intent.ACTION_MY_PACKAGE_REPLACED) return
+            if (!NotificationManagerCompat.getEnabledListenerPackages(context).contains(context.packageName)) return
+
+            try {
+                val i = Intent(context, ParcelNotificationListenerService::class.java)
+                if (Build.VERSION.SDK_INT >= 26) context.startForegroundService(i) else context.startService(i)
+            } catch (_: Exception) {}
+
+            // 强制重绑：DISABLED -> ENABLED
+            try {
+                val cn = ComponentName(context, ParcelNotificationListenerService::class.java)
+                val pm = context.packageManager
+                pm.setComponentEnabledSetting(cn, 2, 1) // DISABLED, DONT_KILL_APP
+                pm.setComponentEnabledSetting(cn, 1, 1) // ENABLED, DONT_KILL_APP
+            } catch (_: Exception) {}
+
+            WidgetRefresher.refreshAll(context)
+
+            try {
+                val req = PeriodicWorkRequestBuilder<NotificationListenerHealthWorker>(15, TimeUnit.MINUTES).build()
+                WorkManager.getInstance(context).enqueueUniquePeriodicWork(
+                    NotificationListenerHealthWorker.WORK_NAME, ExistingPeriodicWorkPolicy.KEEP, req
+                )
+            } catch (_: Exception) {}
+            LegacyData.addLog(context, "开机恢复：监听与小部件已重绑")
+        } catch (_: Exception) {}
+    }
+}
