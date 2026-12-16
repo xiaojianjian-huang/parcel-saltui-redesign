@@ -175,6 +175,43 @@ object Store {
         saveStr(ctx, "rule_meta", o.toString())
     }
 
+    /** 规则元信息条目：first=key("type|value"), second=短信原文, third=外显名称 */
+    fun getRuleMetaEntries(ctx: Context): List<Triple<String, String, String>> {
+        val raw = getStr(ctx, "rule_meta", "{}")
+        val o = try { JSONObject(raw) } catch (e: Exception) { JSONObject() }
+        val out = mutableListOf<Triple<String, String, String>>()
+        for (k in o.keys()) {
+            val m = o.optJSONObject(k) ?: continue
+            out.add(Triple(k, m.optString("sms"), m.optString("display")))
+        }
+        return out
+    }
+
+    /** 按短信原文删除该规则组的所有 pattern（两个数据源 + 元信息）。
+     *  一次添加会按填写字段生成 address/code/codeKeyword 多条规则，它们共用同一短信原文，
+     *  编辑与删除需整组联动，避免残留导致重复显示。 */
+    fun removeAllRulesBySms(ctx: Context, targetSms: String) {
+        if (targetSms.isBlank()) return
+        val raw = getStr(ctx, "rule_meta", "{}")
+        val o = try { JSONObject(raw) } catch (e: Exception) { JSONObject() }
+        val main = ctx.getSharedPreferences(LegacyData.PREFS_MAIN, Context.MODE_PRIVATE)
+        for (k in o.keys()) {
+            val m = o.optJSONObject(k) ?: continue
+            if (m.optString("sms") != targetSms) continue
+            val parts = k.split("|", limit = 2)
+            if (parts.size == 2) {
+                val type = parts[0]; val value = parts[1]
+                // parcel_design_prefs 源
+                getSet(ctx, type).let { s -> if (s.remove(value)) saveSet(ctx, type, s) }
+                // MyPrefs 源
+                val ms = (main.getStringSet(type, emptySet()) ?: emptySet()).toMutableSet()
+                if (ms.remove(value)) main.edit().putStringSet(type, ms).apply()
+            }
+            o.remove(k)
+        }
+        saveStr(ctx, "rule_meta", o.toString())
+    }
+
     // ---------- 运行日志 ----------
     fun addLog(ctx: Context, text: String) {
         val raw = getStr(ctx, "logs", "[]")

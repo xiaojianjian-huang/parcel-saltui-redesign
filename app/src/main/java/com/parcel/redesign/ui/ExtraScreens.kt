@@ -94,10 +94,15 @@ fun AddRuleScreen(
                     .background(if (canAdd) SaltTheme.colors.highlight else SaltTheme.colors.subBackground)
                     .clickable(enabled = canAdd) {
                         if (isEdit) {
-                            // 编辑模式：先删旧规则（两个数据源 + 元信息）
-                            Store.removeFromSet(context, editType, editValue)
-                            LegacyData.removeFromCustomList(context, editType, editValue)
-                            Store.removeRuleMeta(context, editType, editValue)
+                            // 编辑模式：按短信原文整组删除旧规则（一次添加生成的多条一起移除），
+                            // 再按当前填写内容重新生成，避免旧规则残留导致列表重复
+                            if (message.isNotBlank()) {
+                                Store.removeAllRulesBySms(context, message)
+                            } else {
+                                Store.removeFromSet(context, editType, editValue)
+                                LegacyData.removeFromCustomList(context, editType, editValue)
+                                Store.removeRuleMeta(context, editType, editValue)
+                            }
                         }
                         if (address.isNotBlank() && (sms.contains(address) || isEdit)) addRule("address", address.trim())
                         if (code.isNotBlank() && (sms.contains(code) || isEdit)) {

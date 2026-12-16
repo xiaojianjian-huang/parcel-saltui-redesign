@@ -14,8 +14,8 @@ android {
         applicationId = "com.parcel.redesign"
         minSdk = 24
         targetSdk = 37
-        versionCode = 15
-        versionName = "2.11-rule-edit-flow"
+        versionCode = 16
+        versionName = "2.12-dropdown-more-rules"
     }
 
     compileOptions {
@@ -46,4 +46,5 @@ dependencies {
     implementation("org.jetbrains.compose.runtime:runtime:1.13.0")
     implementation("org.jetbrains.compose.ui:ui:1.13.0")
     implementation("org.jetbrains.compose.material3:material3:1.13.0")
+    implementation("org.jetbrains.compose.material:material-icons-core:1.7.3")
 }
