@@ -14,8 +14,8 @@ android {
         applicationId = "com.parcel.redesign"
         minSdk = 24
         targetSdk = 37
-        versionCode = 17
-        versionName = "2.13-address-field-and-rule-form"
+        versionCode = 18
+        versionName = "2.14-alignment-back-ripple"
     }
 
     compileOptions {

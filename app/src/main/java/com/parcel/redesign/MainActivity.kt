@@ -55,7 +55,7 @@ import com.moriafly.salt.ui.popup.rememberPopupMenuAnchor
 import com.moriafly.salt.ui.screen.ScreenCard
 import com.moriafly.salt.ui.icons.SaltIcons
 import com.moriafly.salt.ui.icons.ChevronRight
-import com.moriafly.salt.ui.icons.ArrowBack
+import com.moriafly.salt.ui.icons.Back
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MoreVert
 import com.parcel.redesign.ui.AddressEditField
@@ -387,6 +387,7 @@ fun HomeScreen(
                         val plusLen = (baseText.value / 16f * 12f).dp
                         Canvas(
                             modifier = Modifier.size(plusLen + 6.dp)
+                                .clip(RoundedCornerShape(50))
                                 .clickable { nav.go(Screen.Add) }
                         ) {
                             val cx = size.width / 2f
@@ -505,7 +506,7 @@ fun HomeScreen(
                                 fontSize = baseText,
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
                                 color = if (selected) colors.highlight else colors.subText,
-                                modifier = Modifier.clickable {
+                                modifier = Modifier.clip(SaltTheme.shapes.medium).clickable {
                                     pagerScope.launch { pagerState.animateScrollToPage(i) }
                                 }.padding(horizontal = 12.dp, vertical = 4.dp)
                             )
@@ -639,7 +640,7 @@ fun SettingsScreen(
             // 固定标题栏：返回按钮 + "设置"，上滑时不随内容滚动
             Row(modifier = Modifier.fillMaxWidth().background(colors.background).padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(modifier = Modifier.size(40.dp).clip(RoundedCornerShape(50)).clickable { nav.back() }, contentAlignment = Alignment.Center) {
-                    androidx.compose.material3.Icon(SaltIcons.ArrowBack, "返回", tint = colors.text)
+                    androidx.compose.material3.Icon(SaltIcons.Back, "返回", tint = colors.text)
                 }
                 Text("设置", style = SaltTheme.textStyles.main, color = colors.text, modifier = Modifier.padding(start = 8.dp))
             }
@@ -786,7 +787,7 @@ fun SubPage(title: String, nav: NavController, actions: (@Composable () -> Unit)
     Column(modifier = Modifier.fillMaxSize().background(colors.background).statusBarsPadding()) {
         Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(modifier = Modifier.size(40.dp).clip(RoundedCornerShape(50)).clickable { nav.back() }, contentAlignment = Alignment.Center) {
-                androidx.compose.material3.Icon(SaltIcons.ArrowBack, "返回", tint = colors.text)
+                androidx.compose.material3.Icon(SaltIcons.Back, "返回", tint = colors.text)
             }
             Text(title, style = SaltTheme.textStyles.main, color = colors.text, modifier = Modifier.padding(start = 8.dp))
             Spacer(modifier = Modifier.weight(1f))
@@ -939,7 +940,8 @@ fun SmsScreen(nav: NavController, result: ProcessResult, onAddRule: (String) -> 
                         Text(d.sms.body, fontSize = 14.sp, color = colors.text, maxLines = 2)
                         Text("${d.address} · ${d.code} · ${dateToString(d.sms.timestamp)}", fontSize = 12.sp, color = colors.subText, modifier = Modifier.padding(top = 4.dp))
                         Text("＋ 修改规则", fontSize = 13.sp, color = colors.highlight,
-                            modifier = Modifier.padding(top = 6.dp).clickable { onAddRule(d.sms.body) })
+                            modifier = Modifier.clip(SaltTheme.shapes.small).clickable { onAddRule(d.sms.body) }
+                                .padding(horizontal = 6.dp, vertical = 6.dp))
                     }
                 }
             }
@@ -956,7 +958,8 @@ fun SmsScreen(nav: NavController, result: ProcessResult, onAddRule: (String) -> 
                         Text(sms.body, fontSize = 14.sp, color = colors.text, maxLines = 2)
                         Text(dateToString(sms.timestamp), fontSize = 12.sp, color = colors.subText, modifier = Modifier.padding(top = 4.dp))
                         Text("＋ 添加解析规则", fontSize = 13.sp, color = colors.highlight,
-                            modifier = Modifier.padding(top = 6.dp).clickable { onAddRule(sms.body) })
+                            modifier = Modifier.clip(SaltTheme.shapes.small).clickable { onAddRule(sms.body) }
+                                .padding(horizontal = 6.dp, vertical = 6.dp))
                     }
                 }
             }

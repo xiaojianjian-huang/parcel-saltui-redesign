@@ -51,16 +51,18 @@ fun AddressEditField(
             color = SaltTheme.colors.subText,
             modifier = Modifier.padding(horizontal = SaltTheme.dimens.padding, vertical = 2.dp)
         )
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = SaltTheme.dimens.padding),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(modifier = Modifier.weight(1f)) {
-                ItemEdit(text = text, onChange = onChange, hint = hint)
-            }
-            Spacer(modifier = Modifier.width(4.dp))
+        // 输入框与 LabeledEdit 的 ItemEdit 完全同构：不加额外水平 padding，
+        // 内容起点与其它字段左右对齐；下拉箭头叠加在右侧并让出 40.dp 空间。
+        Box(modifier = Modifier.fillMaxWidth()) {
+            ItemEdit(
+                text = text,
+                onChange = onChange,
+                hint = hint,
+                modifier = Modifier.padding(end = 40.dp)
+            )
             Box(
-                modifier = Modifier.size(36.dp).clip(SaltTheme.shapes.medium)
+                modifier = Modifier.align(Alignment.CenterEnd).size(40.dp)
+                    .clip(SaltTheme.shapes.medium)
                     .popupMenuAnchor(anchor)
                     .clickable { anchor.open { expanded = true } },
                 contentAlignment = Alignment.Center
