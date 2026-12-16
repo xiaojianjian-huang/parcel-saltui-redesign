@@ -14,8 +14,19 @@ android {
         applicationId = "com.parcel.redesign"
         minSdk = 24
         targetSdk = 37
-        versionCode = 21
-        versionName = "2.17-icon-widget-about"
+        versionCode = 22
+        versionName = "2.18-widget-address-slim"
+        // 仅保留中文/英文资源，剔除依赖库里的其它语言（体积瘦身）
+        resourceConfigurations += listOf("zh", "en")
+    }
+
+    buildTypes {
+        debug {
+            // 交付用 debug APK：开启代码压缩与资源压缩以瘦身
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+        }
     }
 
     compileOptions {

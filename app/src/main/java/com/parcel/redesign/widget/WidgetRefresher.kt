@@ -5,6 +5,9 @@ import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.text.SpannableStringBuilder
+import android.text.style.AbsoluteSizeSpan
+import android.text.style.ForegroundColorSpan
 import android.util.Log
 import android.util.TypedValue
 import android.widget.RemoteViews
@@ -79,13 +82,27 @@ object WidgetRefresher {
             views.setTextColor(R.id.parcel_num, cAccent)
             views.setTextColor(R.id.parcel_unit, cSub)
 
-            val lines = mutableListOf<String>()
-            groups.forEach { (address, items) ->
-                if (address.isNotEmpty()) lines.add(address)
-                items.forEach { d -> lines.add(formatCode(d.code)) }
+            // 地址行用与「件待取」完全相同的样式（widget_sub 灰、12sp）；取件码仍是 widget_code、16sp。
+            // 用 Spannable 在同一 TextView 内分行设样式，保持「地址/码」分组交错布局。
+            val dm = context.resources.displayMetrics
+            val addrPx = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 12f, dm).toInt()
+            val codePx = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 16f * scale, dm).toInt()
+            val span = SpannableStringBuilder()
+            var needNewline = false
+            fun appendStyled(text: String, color: Int, sizePx: Int) {
+                if (needNewline) span.append("\n")
+                val start = span.length
+                span.append(text)
+                span.setSpan(ForegroundColorSpan(color), start, span.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                span.setSpan(AbsoluteSizeSpan(sizePx), start, span.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                needNewline = true
             }
-            views.setTextViewText(R.id.widget_codes_all, lines.joinToString("\n"))
-            // 取件码字号对齐原项目 16sp（老年模式同比放大）
+            groups.forEach { (address, items) ->
+                if (address.isNotEmpty()) appendStyled(address, cSub, addrPx)
+                items.forEach { d -> appendStyled(formatCode(d.code), cCode, codePx) }
+            }
+            views.setTextViewText(R.id.widget_codes_all, span)
+            // 兜底字号/颜色（Spannable 内每段已各自指定；老年模式取件码同比放大）
             views.setTextViewTextSize(R.id.widget_codes_all, TypedValue.COMPLEX_UNIT_SP, 16f * scale)
             views.setTextColor(R.id.widget_codes_all, cCode)
             // 整卡点击打开应用

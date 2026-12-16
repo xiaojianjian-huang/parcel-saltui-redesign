@@ -18,6 +18,7 @@ import androidx.core.content.ContextCompat
 import com.parcel.redesign.data.*
 import com.parcel.redesign.util.*
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -29,7 +30,9 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -44,6 +47,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.moriafly.salt.ui.*
@@ -111,7 +115,18 @@ fun ParcelApp(context: Context, goAddState: MutableState<Boolean> = mutableState
     }
 
     var dataVersion by remember { mutableIntStateOf(0) }
-    val result = remember(dataVersion, hasSmsPermission) { Repository.loadProcessResult(context) }
+    // 上次实际完成加载的时间戳，用于 onResume 节流，避免切回前台/冷启动时重复读全量短信
+    var lastLoadedAt by remember { mutableLongStateOf(0L) }
+    // 后台线程加载，避免读短信+规则解析阻塞 UI 首帧（冷启动卡顿主因）。
+    // produceState 在 key 变化期间保留上一次 value，加载中界面不会闪成空列表。
+    val result by produceState(
+        initialValue = ProcessResult(emptyList(), emptyList(), emptyList()),
+        dataVersion, hasSmsPermission
+    ) {
+        val loaded = withContext(Dispatchers.IO) { Repository.loadProcessResult(context) }
+        lastLoadedAt = System.currentTimeMillis()
+        value = loaded
+    }
     fun refresh() { dataVersion++ }
     var ruleMessage by remember { mutableStateOf("") }
     var ruleEditType by remember { mutableStateOf("") }
@@ -150,8 +165,15 @@ fun ParcelApp(context: Context, goAddState: MutableState<Boolean> = mutableState
             }
         } catch (_: Exception) {}
         val lifecycle = context as? androidx.lifecycle.LifecycleOwner
+        var firstResume = true
         val observer = object : androidx.lifecycle.DefaultLifecycleObserver {
-            override fun onResume(owner: androidx.lifecycle.LifecycleOwner) { dataVersion++ }
+            override fun onResume(owner: androidx.lifecycle.LifecycleOwner) {
+                // 跳过 observer 刚注册时立刻回调的首次 onResume（此时 produceState 已加载一次）
+                if (firstResume) { firstResume = false; return }
+                // 距上次加载不足 1s 不重复读全量短信，避免权限弹窗返回等场景重复加载
+                if (System.currentTimeMillis() - lastLoadedAt < 1000L) return
+                dataVersion++
+            }
         }
         lifecycle?.lifecycle?.addObserver(observer)
         onDispose {
@@ -1273,19 +1295,58 @@ fun AboutScreen(nav: NavController, context: Context) {
         context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: ""
     } catch (_: Exception) { "" }
     SubPage("项目简介", nav) {
-        Column(modifier = Modifier.fillMaxWidth().padding(vertical = 32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Box(modifier = Modifier.size(72.dp).clip(RoundedCornerShape(18.dp)).background(colors.highlight), contentAlignment = Alignment.Center) {
-                androidx.compose.material3.Icon(AppIcons.QrCode, "Parcel", tint = Color.White, modifier = Modifier.size(44.dp))
+        // 软件图标：牛皮纸箱（与应用桌面图标一致），白底圆角块承载
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(vertical = 36.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Box(
+                modifier = Modifier.size(96.dp).clip(RoundedCornerShape(22.dp))
+                    .background(Color.White),
+                contentAlignment = Alignment.Center
+            ) {
+                Image(
+                    painter = painterResource(com.parcel.redesign.R.drawable.ic_launcher_foreground_hara),
+                    contentDescription = "Parcel 图标",
+                    modifier = Modifier.size(96.dp)
+                )
             }
-            Text("Parcel 取件码", style = SaltTheme.textStyles.main, color = colors.text, modifier = Modifier.padding(top = 14.dp))
-            Text("SaltUI 重构版 · $version", style = SaltTheme.textStyles.sub, color = colors.subText, modifier = Modifier.padding(top = 4.dp))
+            Text(
+                "Parcel 取件码",
+                fontSize = 22.sp,
+                fontWeight = FontWeight.Bold,
+                color = colors.text,
+                modifier = Modifier.padding(top = 18.dp)
+            )
+            Text(
+                "SaltUI 重构版 · $version",
+                fontSize = 14.sp,
+                color = colors.subText,
+                modifier = Modifier.padding(top = 6.dp)
+            )
         }
-        ItemOuterTip(
-            text = "一款本地取件码工具。读取取件短信、自动解析并按地址聚合，结果可编辑；支持自定义规则、第三方通知取件码、桌面小组件与电商取件码直达。\n\n" +
-                    "界面以 SaltUI 设计语言重构，主题跟随系统，支持长辈模式。全部数据仅在本机处理，免费、开源、无广告、不联网，不收集任何个人信息。\n\n" +
-                    "原项目：github.com/shareven/parcel\n本项目：github.com/xiaojianjian-huang/parcel-saltui-redesign"
-        )
-        Spacer(modifier = Modifier.height(24.dp))
+        // 正文：更大字号 + 舒适行距，排版大方易读
+        Column(modifier = Modifier.fillMaxWidth().padding(horizontal = SaltTheme.dimens.padding)) {
+            Text(
+                "一款本地取件码工具。读取取件短信、自动解析并按地址聚合，结果可编辑；支持自定义规则、第三方通知取件码、桌面小组件与电商取件码直达。",
+                fontSize = 15.sp, color = colors.text, lineHeight = 24.sp
+            )
+            Spacer(modifier = Modifier.height(16.dp))
+            Text(
+                "界面以 SaltUI 设计语言重构，主题跟随系统，支持长辈模式。全部数据仅在本机处理，免费、开源、无广告、不联网，不收集任何个人信息。",
+                fontSize = 15.sp, color = colors.text, lineHeight = 24.sp
+            )
+            Spacer(modifier = Modifier.height(16.dp))
+            Text("原项目", fontSize = 13.sp, color = colors.subText)
+            Text("github.com/shareven/parcel", fontSize = 14.sp, color = colors.highlight, lineHeight = 22.sp)
+            Spacer(modifier = Modifier.height(10.dp))
+            Text("本项目", fontSize = 13.sp, color = colors.subText)
+            Text(
+                "github.com/xiaojianjian-huang/parcel-saltui-redesign",
+                fontSize = 14.sp, color = colors.highlight, lineHeight = 22.sp
+            )
+        }
+        Spacer(modifier = Modifier.height(28.dp))
     }
 }
 
