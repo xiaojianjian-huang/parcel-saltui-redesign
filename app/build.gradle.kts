@@ -14,20 +14,13 @@ android {
         applicationId = "com.parcel.redesign"
         minSdk = 24
         targetSdk = 37
-        versionCode = 22
-        versionName = "2.18-widget-address-slim"
-        // 仅保留中文/英文资源，剔除依赖库里的其它语言（体积瘦身）
+        versionCode = 23
+        versionName = "2.19-no-r8-fix"
+        // 仅保留中文/英文资源，剔除依赖库里的其它语言（安全的体积瘦身）
         resourceConfigurations += listOf("zh", "en")
     }
-
-    buildTypes {
-        debug {
-            // 交付用 debug APK：开启代码压缩与资源压缩以瘦身
-            isMinifyEnabled = true
-            isShrinkResources = true
-            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-        }
-    }
+    // 说明：不启用 R8 代码压缩/资源压缩——上一版 v2.18 开启后导致运行时闪退，
+    // 为保证稳定性已回退；保留删除冗余代码/资源 + 语言限制 + 后台异步加载等改动。
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_21
