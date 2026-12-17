@@ -14,8 +14,8 @@ android {
         applicationId = "com.parcel.redesign"
         minSdk = 24
         targetSdk = 37
-        versionCode = 31
-        versionName = "2.27-widget-row-click"
+        versionCode = 32
+        versionName = "2.28-widget-oppo-adapt"
         // 仅保留中文/英文资源，剔除依赖库里的其它语言（安全的体积瘦身）
         resourceConfigurations += listOf("zh", "en")
     }

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Android 12+ / ColorOS 12+：强调色跟随设备主题色（Material You 动态取色）。
+         仅覆盖 widget_accent，其余颜色继续走 values / values-night 的既有值，避免深浅色错乱。
+         日间用 tonal 600（较深，接近原 #6200EE 的对比度）。 -->
+    <color name="widget_accent">@android:color/system_accent1_600</color>
+</resources>

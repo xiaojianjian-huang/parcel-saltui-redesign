@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 小组件间距（默认普通屏，OPPO 适配基准） -->
+    <dimen name="widget_corner_radius">8dp</dimen>
+    <dimen name="widget_pad_h">14dp</dimen>
+    <dimen name="widget_pad_v">8dp</dimen>
+    <dimen name="widget_line_gap">2dp</dimen>
+    <dimen name="widget_wide_pad_v">12dp</dimen>
+    <dimen name="widget_dot_gap">7dp</dimen>
+</resources>
