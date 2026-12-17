@@ -20,6 +20,7 @@ import com.parcel.redesign.util.*
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
@@ -52,6 +53,7 @@ import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.moriafly.salt.ui.*
@@ -894,6 +896,33 @@ fun SubPage(title: String, nav: NavController, actions: (@Composable () -> Unit)
 }
 
 /* ---------------- 二级页：添加取件信息 ---------------- */
+/** 带背景色差的输入框：与首页备注弹窗同理，用底色 + hairline 描边 + 圆角把输入区框出来，
+ *  让人一眼看出这是可输入区域。输入框底色与备注弹窗同为 subBackground（半透明叠在卡片上再提亮一档）+ hairline 描边，深浅色主题均成立。 */
+@OptIn(UnstableSaltUiApi::class)
+@Composable
+fun TintedItemEdit(
+    text: String,
+    onChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    hint: String? = null,
+    actionContent: (@Composable () -> Unit)? = null
+) {
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(SaltTheme.shapes.medium)
+            .background(SaltTheme.colors.subBackground)
+            .border(Dp.Hairline, SaltTheme.colors.stroke, SaltTheme.shapes.medium)
+    ) {
+        ItemEdit(
+            text = text,
+            onChange = onChange,
+            hint = hint,
+            actionContent = actionContent
+        )
+    }
+}
+
 /** 带常驻说明文字的输入项：label 始终显示，hint 仅作占位示例 */
 @OptIn(UnstableSaltUiApi::class)
 @Composable
@@ -905,7 +934,7 @@ fun LabeledEdit(label: String, text: String, onChange: (String) -> Unit, hint: S
             color = SaltTheme.colors.subText,
             modifier = Modifier.padding(horizontal = SaltTheme.dimens.padding, vertical = 2.dp)
         )
-        ItemEdit(text = text, onChange = onChange, hint = hint)
+        TintedItemEdit(text = text, onChange = onChange, hint = hint)
     }
 }
 
@@ -1241,7 +1270,7 @@ fun RulesScreen(
                     onChanged()
                 }, text = it, sub = "点击删除 · 含该词的短信不解析")
             }
-            ItemEdit(text = keyword, onChange = { keyword = it }, hint = "如「营销活动」，输入后点下方添加")
+            TintedItemEdit(text = keyword, onChange = { keyword = it }, hint = "如「营销活动」，输入后点下方添加")
             Spacer(modifier = Modifier.height(12.dp))
             // 按钮明确内缩在卡片内：左右各留一个页边距，避免实心色块贴到卡片边缘
             Box(

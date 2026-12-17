@@ -9,6 +9,7 @@ import android.os.PowerManager
 import android.provider.Settings
 import android.widget.Toast
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Text
@@ -18,6 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.app.NotificationManagerCompat
@@ -177,7 +179,12 @@ fun NotificationScreen(nav: NavController, context: Context) {
 @OptIn(UnstableSaltUiApi::class)
 @Composable
 private fun SaltInputLine(value: String, onChange: (String) -> Unit, hint: String) {
-    ItemEdit(text = value, onChange = onChange, hint = hint)
+    Box(modifier = Modifier.fillMaxWidth()
+        .clip(SaltTheme.shapes.medium)
+        .background(SaltTheme.colors.subBackground)
+        .border(Dp.Hairline, SaltTheme.colors.stroke, SaltTheme.shapes.medium)) {
+        ItemEdit(text = value, onChange = onChange, hint = hint)
+    }
 }
 
 private fun isNotificationAccessGranted(context: Context): Boolean {

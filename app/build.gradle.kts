@@ -14,8 +14,8 @@ android {
         applicationId = "com.parcel.redesign"
         minSdk = 24
         targetSdk = 37
-        versionCode = 33
-        versionName = "2.29-home-tab-bar"
+        versionCode = 34
+        versionName = "2.30-tinted-inputs"
         // 仅保留中文/英文资源，剔除依赖库里的其它语言（安全的体积瘦身）
         resourceConfigurations += listOf("zh", "en")
     }

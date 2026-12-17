@@ -3,6 +3,7 @@ package com.parcel.redesign.ui
 import android.content.Context
 import android.widget.Toast
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
@@ -14,6 +15,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.moriafly.salt.ui.*
@@ -51,9 +53,12 @@ fun AddressEditField(
             color = SaltTheme.colors.subText,
             modifier = Modifier.padding(horizontal = SaltTheme.dimens.padding, vertical = 2.dp)
         )
-        // 输入框与 LabeledEdit 的 ItemEdit 完全同构：不加额外水平 padding，
+        // 输入框与 LabeledEdit 的 TintedItemEdit 完全同构：带背景色差把输入区框出来，
         // 内容起点与其它字段左右对齐；下拉箭头叠加在右侧并让出 40.dp 空间。
-        Box(modifier = Modifier.fillMaxWidth()) {
+        Box(modifier = Modifier.fillMaxWidth()
+            .clip(SaltTheme.shapes.medium)
+            .background(SaltTheme.colors.subBackground)
+            .border(Dp.Hairline, SaltTheme.colors.stroke, SaltTheme.shapes.medium)) {
             ItemEdit(
                 text = text,
                 onChange = onChange,
