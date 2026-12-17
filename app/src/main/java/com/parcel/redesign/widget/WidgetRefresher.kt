@@ -6,10 +6,12 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.text.SpannableStringBuilder
+import android.text.Spanned
 import android.text.style.AbsoluteSizeSpan
 import android.text.style.ForegroundColorSpan
 import android.util.Log
 import android.util.TypedValue
+import android.view.View
 import android.widget.RemoteViews
 import androidx.core.content.ContextCompat
 import com.parcel.redesign.MainActivity
@@ -17,7 +19,6 @@ import com.parcel.redesign.R
 import com.parcel.redesign.data.LegacyData
 import com.parcel.redesign.data.ProcessResult
 import com.parcel.redesign.data.Repository
-import com.parcel.redesign.data.SmsData
 import com.parcel.redesign.data.SmsModel
 import com.parcel.redesign.util.formatCode
 
@@ -34,15 +35,14 @@ object WidgetRefresher {
     /** 主页数据加载完成后直接推送，避免重复读短信（修复刷新不及时的核心） */
     fun refreshFromResult(context: Context, result: ProcessResult) {
         val items = buildItems(result)
-        applyAll(context, items, pendingCountOverride = items.size)
+        applyAll(context, items)
     }
 
-    /** 广播/系统/开机触发：自行加载数据后刷新两种尺寸 */
+    /** 广播/系统/开机/深浅色切换触发：自行加载数据后刷新两种尺寸 */
     fun refreshAll(context: Context) {
         try {
             val result = Repository.loadProcessResult(context)
-            val items = buildItems(result)
-            applyAll(context, items, pendingCountOverride = items.size)
+            applyAll(context, buildItems(result))
         } catch (e: Exception) {
             Log.e("WidgetRefresher", "refreshAll: ${e.message}")
         }
@@ -56,138 +56,135 @@ object WidgetRefresher {
             Log.e("WidgetRefresher", "load: ${e.message}")
             emptyList()
         }
-        appWidgetIds.forEach { id -> populate(context, mgr, id, wide, items, items.size) }
+        appWidgetIds.forEach { id -> populate(context, mgr, id, wide, items) }
     }
 
-    /** 把主页同源数据整理为待取件列表，按地址分组顺序（地址行 + 其下取件码） */
+    /** 把主页同源数据整理为待取件列表（按地址分组顺序） */
     private fun buildItems(result: ProcessResult): List<Item> {
-        val groups = result.parcels.mapNotNull { parcel ->
-            val pending = parcel.smsDataList.filterNot { it.isCompleted }
-            if (pending.isEmpty()) null else parcel.address.trim() to pending
-        }
         val list = mutableListOf<Item>()
-        groups.forEach { (address, smsList) ->
-            smsList.forEach { d ->
-                list.add(Item(address, d.code, d.sms.id, d.sms.timestamp))
-            }
+        result.parcels.forEach { parcel ->
+            val pending = parcel.smsDataList.filterNot { it.isCompleted }
+            if (pending.isEmpty()) return@forEach
+            val address = parcel.address.trim()
+            pending.forEach { d -> list.add(Item(address, d.code, d.sms.id, d.sms.timestamp)) }
         }
         return list
     }
 
     /** 刷新桌面上所有 2×2 与 4×2 实例 */
-    private fun applyAll(context: Context, items: List<Item>, pendingCountOverride: Int) {
+    private fun applyAll(context: Context, items: List<Item>) {
         try {
             val mgr = AppWidgetManager.getInstance(context)
             val idsSmall = mgr.getAppWidgetIds(ComponentName(context, ParcelWidget::class.java))
             val idsWide = mgr.getAppWidgetIds(ComponentName(context, ParcelWidget4x2::class.java))
-            idsSmall.forEach { populate(context, mgr, it, false, items, pendingCountOverride) }
-            idsWide.forEach { populate(context, mgr, it, true, items, pendingCountOverride) }
+            idsSmall.forEach { populate(context, mgr, it, false, items) }
+            idsWide.forEach { populate(context, mgr, it, true, items) }
         } catch (e: Exception) {
             Log.e("WidgetRefresher", "applyAll: ${e.message}")
         }
     }
 
     private fun populate(
-        context: Context,
-        mgr: AppWidgetManager,
-        id: Int,
-        wide: Boolean,
-        items: List<Item>,
-        pendingCount: Int
+        context: Context, mgr: AppWidgetManager, id: Int, wide: Boolean, items: List<Item>
     ) {
         try {
-            if (wide) populate4x2(context, mgr, id, items, pendingCount)
-            else populate2x2(context, mgr, id, items, pendingCount)
+            if (wide) populate4x2(context, mgr, id, items)
+            else populate2x2(context, mgr, id, items)
         } catch (e: Exception) {
             Log.e("WidgetRefresher", "populate: ${e.message}")
         }
     }
 
+    /* ---------------- 通用：当前深浅色下的颜色（每次刷新都重新解析，保证反色同步） ---------------- */
+    private data class Palette(val accent: Int, val sub: Int, val code: Int)
+
+    private fun palette(context: Context): Palette = Palette(
+        accent = ContextCompat.getColor(context, R.color.widget_accent),
+        sub = ContextCompat.getColor(context, R.color.widget_sub),
+        code = ContextCompat.getColor(context, R.color.widget_code)
+    )
+
     /* ---------------- 2×2 ---------------- */
-    private fun populate2x2(
-        context: Context, mgr: AppWidgetManager, id: Int, items: List<Item>, pendingCount: Int
-    ) {
+    private fun populate2x2(context: Context, mgr: AppWidgetManager, id: Int, items: List<Item>) {
         val scale = if (LegacyData.getSeniorMode(context)) 2.0f else 1.0f
-        val cAccent = ContextCompat.getColor(context, R.color.widget_accent)
-        val cSub = ContextCompat.getColor(context, R.color.widget_sub)
-        val cCode = ContextCompat.getColor(context, R.color.widget_code)
+        val p = palette(context)
 
         val views = RemoteViews(context.packageName, R.layout.widget_layout)
-        views.setTextViewText(R.id.parcel_num, pendingCount.toString())
-        views.setTextViewTextSize(R.id.parcel_num, TypedValue.COMPLEX_UNIT_SP, 24f * scale)
-        views.setTextColor(R.id.parcel_num, cAccent)
-        views.setTextColor(R.id.parcel_unit, cSub)
 
         if (items.isEmpty()) {
-            views.setViewVisibility(R.id.widget_codes_all, android.view.View.GONE)
-            views.setViewVisibility(R.id.empty_2x2, android.view.View.VISIBLE)
-            views.setTextColor(R.id.empty_2x2, cSub)
+            views.setViewVisibility(R.id.widget_content_all, View.GONE)
+            views.setViewVisibility(R.id.empty_2x2, View.VISIBLE)
+            views.setTextColor(R.id.empty_2x2, p.sub)
         } else {
-            views.setViewVisibility(R.id.widget_codes_all, android.view.View.VISIBLE)
-            views.setViewVisibility(R.id.empty_2x2, android.view.View.GONE)
+            views.setViewVisibility(R.id.widget_content_all, View.VISIBLE)
+            views.setViewVisibility(R.id.empty_2x2, View.GONE)
+
             val dm = context.resources.displayMetrics
+            val numPx = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 24f * scale, dm).toInt()
+            val unitPx = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 12f, dm).toInt()
             val addrPx = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 12f, dm).toInt()
             val codePx = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 16f * scale, dm).toInt()
+
             val span = SpannableStringBuilder()
-            var lastAddress = ""
-            var needNewline = false
-            fun appendStyled(text: String, color: Int, sizePx: Int) {
-                if (needNewline) span.append("\n")
+            fun appendStyled(text: String, color: Int, sizePx: Int, bold: Boolean = false) {
                 val start = span.length
                 span.append(text)
-                span.setSpan(ForegroundColorSpan(color), start, span.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                span.setSpan(AbsoluteSizeSpan(sizePx), start, span.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                needNewline = true
+                span.setSpan(ForegroundColorSpan(color), start, span.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                span.setSpan(AbsoluteSizeSpan(sizePx), start, span.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             }
+
+            // 第一行：数字 + 件待取
+            appendStyled(items.size.toString(), p.accent, numPx)
+            appendStyled(" 件待取", p.sub, unitPx)
+
+            // 地址与取件码：一个地址在其取件码上方，段内换行间距由 lineSpacingExtra 统一控制
+            var lastAddress: String? = null
             items.forEach { item ->
                 if (item.address != lastAddress) {
-                    if (item.address.isNotEmpty()) appendStyled(item.address, cSub, addrPx)
+                    span.append("\n")
+                    appendStyled(item.address, p.sub, addrPx)
                     lastAddress = item.address
                 }
-                appendStyled(formatCode(item.code), cCode, codePx)
+                span.append("\n")
+                appendStyled(formatCode(item.code), p.code, codePx)
             }
-            views.setTextViewText(R.id.widget_codes_all, span)
-            views.setTextViewTextSize(R.id.widget_codes_all, TypedValue.COMPLEX_UNIT_SP, 16f * scale)
-            views.setTextColor(R.id.widget_codes_all, cCode)
+            views.setTextViewText(R.id.widget_content_all, span)
         }
         views.setOnClickPendingIntent(R.id.widget_container, openApp(context))
         mgr.updateAppWidget(id, views)
     }
 
     /* ---------------- 4×2 ---------------- */
-    private fun populate4x2(
-        context: Context, mgr: AppWidgetManager, id: Int, items: List<Item>, pendingCount: Int
-    ) {
-        val cAccent = ContextCompat.getColor(context, R.color.widget_accent)
-        val cSub = ContextCompat.getColor(context, R.color.widget_sub)
+    private fun populate4x2(context: Context, mgr: AppWidgetManager, id: Int, items: List<Item>) {
+        val p = palette(context)
         val views = RemoteViews(context.packageName, R.layout.widget_layout_4x2)
-        views.setTextViewText(R.id.parcel_num_4x2, pendingCount.toString())
-        views.setTextColor(R.id.parcel_num_4x2, cAccent)
+        views.setTextViewText(R.id.parcel_num_4x2, items.size.toString())
+        views.setTextColor(R.id.parcel_num_4x2, p.accent)
 
         val rowIds = intArrayOf(R.id.row4x2_1, R.id.row4x2_2, R.id.row4x2_3, R.id.row4x2_4)
-        val dotIds = intArrayOf(R.id.dot4x2_1, R.id.dot4x2_2, R.id.dot4x2_3, R.id.dot4x2_4)
+        val boxIds = intArrayOf(R.id.dot4x2_1, R.id.dot4x2_2, R.id.dot4x2_3, R.id.dot4x2_4)
         val codeIds = intArrayOf(R.id.code4x2_1, R.id.code4x2_2, R.id.code4x2_3, R.id.code4x2_4)
         val addrIds = intArrayOf(R.id.addr4x2_1, R.id.addr4x2_2, R.id.addr4x2_3, R.id.addr4x2_4)
 
         if (items.isEmpty()) {
-            views.setViewVisibility(R.id.empty4x2, android.view.View.VISIBLE)
-            views.setTextColor(R.id.empty4x2, cSub)
-            rowIds.forEach { views.setViewVisibility(it, android.view.View.GONE) }
+            views.setViewVisibility(R.id.empty4x2, View.VISIBLE)
+            views.setTextColor(R.id.empty4x2, p.sub)
+            rowIds.forEach { views.setViewVisibility(it, View.GONE) }
         } else {
-            views.setViewVisibility(R.id.empty4x2, android.view.View.GONE)
+            views.setViewVisibility(R.id.empty4x2, View.GONE)
             for (i in rowIds.indices) {
                 if (i < items.size) {
                     val item = items[i]
-                    views.setViewVisibility(rowIds[i], android.view.View.VISIBLE)
-                    views.setTextViewText(codeIds[i], formatCode(item.code))
+                    views.setViewVisibility(rowIds[i], View.VISIBLE)
                     views.setTextViewText(addrIds[i], item.address)
-                    views.setTextColor(codeIds[i], ContextCompat.getColor(context, R.color.widget_code))
-                    views.setTextColor(addrIds[i], cSub)
-                    // 圆圈初始空心；点击后标记完成（广播携带 id/ts），刷新后该项移除
-                    views.setImageViewResource(dotIds[i], R.drawable.widget_dot_hollow)
-                    views.setOnClickPendingIntent(dotIds[i], completeIntent(context, item, 200 + i))
+                    views.setTextViewText(codeIds[i], formatCode(item.code))
+                    views.setTextColor(addrIds[i], p.sub)
+                    views.setTextColor(codeIds[i], p.code)
+                    // 方形勾选框：空心，点击标记完成（广播携带 id/ts）后刷新移除该项
+                    views.setImageViewResource(boxIds[i], R.drawable.widget_box_hollow)
+                    views.setOnClickPendingIntent(boxIds[i], completeIntent(context, item, 200 + i))
                 } else {
-                    views.setViewVisibility(rowIds[i], android.view.View.GONE)
+                    views.setViewVisibility(rowIds[i], View.GONE)
                 }
             }
         }

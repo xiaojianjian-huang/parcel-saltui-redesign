@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 4×2 小组件：整体左右结构。左列「数字在上、件待取在下」，右列取件信息列表（圆圈+码+地址）。
-     圆圈初始空心，点击后标记完成（实心反馈）并刷新移除该项 -->
+<!-- 4×2 小组件：整体左右结构。左列约 1/3（略加大）放「数字在上、件待取在下」，
+     右列约 2/3 放取件信息，每行结构与 2×2 一致（地址在上、取件码在下）。
+     方形勾选框与取件码同高，初始空心；点击后标记完成并刷新移除该项。
+     空态在右侧区域居中显示「暂无待取快递」 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/widget_container_4x2"
     android:layout_width="match_parent"
@@ -9,15 +11,16 @@
     android:clickable="true"
     android:focusable="true"
     android:orientation="horizontal"
-    android:paddingStart="18dp"
+    android:paddingStart="16dp"
     android:paddingEnd="12dp"
-    android:paddingTop="10dp"
-    android:paddingBottom="10dp">
+    android:paddingTop="8dp"
+    android:paddingBottom="8dp">
 
-    <!-- 左列：数字在上 + 件待取在下 -->
+    <!-- 左列：约 1/3 略加大，数字在上 + 件待取在下 -->
     <LinearLayout
-        android:layout_width="wrap_content"
+        android:layout_width="0dp"
         android:layout_height="match_parent"
+        android:layout_weight="1.2"
         android:orientation="vertical"
         android:gravity="center_vertical">
 
@@ -39,12 +42,12 @@
             android:textSize="12sp" />
     </LinearLayout>
 
-    <!-- 右列：取件信息列表 -->
+    <!-- 右列：约 2/3，取件信息列表（方框 + 地址在上/取件码在下） -->
     <LinearLayout
         android:layout_width="0dp"
         android:layout_height="match_parent"
-        android:layout_weight="1"
-        android:layout_marginStart="16dp"
+        android:layout_weight="2"
+        android:layout_marginStart="8dp"
         android:orientation="vertical"
         android:gravity="center_vertical">
 
@@ -53,69 +56,70 @@
             android:layout_width="match_parent" android:layout_height="wrap_content"
             android:orientation="horizontal" android:gravity="center_vertical"
             android:visibility="gone">
-            <ImageView android:id="@+id/dot4x2_1" android:layout_width="18dp" android:layout_height="18dp"
-                android:src="@drawable/widget_dot_hollow" android:contentDescription="标记取件完成" />
+            <ImageView android:id="@+id/dot4x2_1" android:layout_width="16dp" android:layout_height="16dp"
+                android:src="@drawable/widget_box_hollow" android:contentDescription="标记取件完成" />
             <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content"
-                android:layout_weight="1" android:layout_marginStart="10dp" android:orientation="vertical">
-                <TextView android:id="@+id/code4x2_1" android:layout_width="wrap_content" android:layout_height="wrap_content"
-                    android:textColor="@color/widget_code" android:textSize="16sp" android:textStyle="bold" android:singleLine="true" android:ellipsize="end" />
+                android:layout_weight="1" android:layout_marginStart="8dp" android:orientation="vertical">
                 <TextView android:id="@+id/addr4x2_1" android:layout_width="wrap_content" android:layout_height="wrap_content"
                     android:textColor="@color/widget_sub" android:textSize="12sp" android:singleLine="true" android:ellipsize="end" />
+                <TextView android:id="@+id/code4x2_1" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                    android:textColor="@color/widget_code" android:textSize="16sp" android:singleLine="true" android:ellipsize="end" />
             </LinearLayout>
         </LinearLayout>
 
         <!-- 行 2 -->
         <LinearLayout android:id="@+id/row4x2_2"
             android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:layout_marginTop="8dp" android:orientation="horizontal" android:gravity="center_vertical"
+            android:layout_marginTop="7dp" android:orientation="horizontal" android:gravity="center_vertical"
             android:visibility="gone">
-            <ImageView android:id="@+id/dot4x2_2" android:layout_width="18dp" android:layout_height="18dp"
-                android:src="@drawable/widget_dot_hollow" android:contentDescription="标记取件完成" />
+            <ImageView android:id="@+id/dot4x2_2" android:layout_width="16dp" android:layout_height="16dp"
+                android:src="@drawable/widget_box_hollow" android:contentDescription="标记取件完成" />
             <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content"
-                android:layout_weight="1" android:layout_marginStart="10dp" android:orientation="vertical">
-                <TextView android:id="@+id/code4x2_2" android:layout_width="wrap_content" android:layout_height="wrap_content"
-                    android:textColor="@color/widget_code" android:textSize="16sp" android:textStyle="bold" android:singleLine="true" android:ellipsize="end" />
+                android:layout_weight="1" android:layout_marginStart="8dp" android:orientation="vertical">
                 <TextView android:id="@+id/addr4x2_2" android:layout_width="wrap_content" android:layout_height="wrap_content"
                     android:textColor="@color/widget_sub" android:textSize="12sp" android:singleLine="true" android:ellipsize="end" />
+                <TextView android:id="@+id/code4x2_2" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                    android:textColor="@color/widget_code" android:textSize="16sp" android:singleLine="true" android:ellipsize="end" />
             </LinearLayout>
         </LinearLayout>
 
         <!-- 行 3 -->
         <LinearLayout android:id="@+id/row4x2_3"
             android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:layout_marginTop="8dp" android:orientation="horizontal" android:gravity="center_vertical"
+            android:layout_marginTop="7dp" android:orientation="horizontal" android:gravity="center_vertical"
             android:visibility="gone">
-            <ImageView android:id="@+id/dot4x2_3" android:layout_width="18dp" android:layout_height="18dp"
-                android:src="@drawable/widget_dot_hollow" android:contentDescription="标记取件完成" />
+            <ImageView android:id="@+id/dot4x2_3" android:layout_width="16dp" android:layout_height="16dp"
+                android:src="@drawable/widget_box_hollow" android:contentDescription="标记取件完成" />
             <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content"
-                android:layout_weight="1" android:layout_marginStart="10dp" android:orientation="vertical">
-                <TextView android:id="@+id/code4x2_3" android:layout_width="wrap_content" android:layout_height="wrap_content"
-                    android:textColor="@color/widget_code" android:textSize="16sp" android:textStyle="bold" android:singleLine="true" android:ellipsize="end" />
+                android:layout_weight="1" android:layout_marginStart="8dp" android:orientation="vertical">
                 <TextView android:id="@+id/addr4x2_3" android:layout_width="wrap_content" android:layout_height="wrap_content"
                     android:textColor="@color/widget_sub" android:textSize="12sp" android:singleLine="true" android:ellipsize="end" />
+                <TextView android:id="@+id/code4x2_3" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                    android:textColor="@color/widget_code" android:textSize="16sp" android:singleLine="true" android:ellipsize="end" />
             </LinearLayout>
         </LinearLayout>
 
         <!-- 行 4 -->
         <LinearLayout android:id="@+id/row4x2_4"
             android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:layout_marginTop="8dp" android:orientation="horizontal" android:gravity="center_vertical"
+            android:layout_marginTop="7dp" android:orientation="horizontal" android:gravity="center_vertical"
             android:visibility="gone">
-            <ImageView android:id="@+id/dot4x2_4" android:layout_width="18dp" android:layout_height="18dp"
-                android:src="@drawable/widget_dot_hollow" android:contentDescription="标记取件完成" />
+            <ImageView android:id="@+id/dot4x2_4" android:layout_width="16dp" android:layout_height="16dp"
+                android:src="@drawable/widget_box_hollow" android:contentDescription="标记取件完成" />
             <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content"
-                android:layout_weight="1" android:layout_marginStart="10dp" android:orientation="vertical">
-                <TextView android:id="@+id/code4x2_4" android:layout_width="wrap_content" android:layout_height="wrap_content"
-                    android:textColor="@color/widget_code" android:textSize="16sp" android:textStyle="bold" android:singleLine="true" android:ellipsize="end" />
+                android:layout_weight="1" android:layout_marginStart="8dp" android:orientation="vertical">
                 <TextView android:id="@+id/addr4x2_4" android:layout_width="wrap_content" android:layout_height="wrap_content"
                     android:textColor="@color/widget_sub" android:textSize="12sp" android:singleLine="true" android:ellipsize="end" />
+                <TextView android:id="@+id/code4x2_4" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                    android:textColor="@color/widget_code" android:textSize="16sp" android:singleLine="true" android:ellipsize="end" />
             </LinearLayout>
         </LinearLayout>
 
-        <!-- 空态 -->
+        <!-- 空态：在右侧 2/3 区域内水平+垂直居中 -->
         <TextView android:id="@+id/empty4x2"
-            android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:text="暂无待取快递" android:textColor="@color/widget_sub" android:textSize="13sp"
+            android:layout_width="match_parent" android:layout_height="match_parent"
+            android:gravity="center" android:text="暂无待取快递"
+            android:textColor="@color/widget_sub" android:textSize="13sp"
             android:visibility="gone" />
     </LinearLayout>
 </LinearLayout>

@@ -24,6 +24,7 @@
     </queries>
 
     <application
+        android:name=".ParcelApplication"
         android:allowBackup="true"
         android:icon="@mipmap/ic_launcher"
         android:label="Parcel 取件码"
