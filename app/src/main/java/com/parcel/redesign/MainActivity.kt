@@ -23,7 +23,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
@@ -42,7 +41,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.graphics.Color
@@ -64,7 +62,6 @@ import com.moriafly.salt.ui.popup.popupMenuAnchor
 import com.moriafly.salt.ui.popup.rememberPopupMenuAnchor
 import com.moriafly.salt.ui.screen.ScreenCard
 import com.moriafly.salt.ui.icons.SaltIcons
-import com.moriafly.salt.ui.icons.ChevronRight
 import com.moriafly.salt.ui.icons.Back
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MoreVert

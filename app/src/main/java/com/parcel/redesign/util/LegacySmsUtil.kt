@@ -2,10 +2,6 @@ package com.parcel.redesign.util
 
 import android.content.Context
 import android.provider.Telephony
-import java.text.SimpleDateFormat
-import java.util.Calendar
-import java.util.Date
-import java.util.Locale
 
 /** 原项目 SmsUtil 的补充能力（通知监听、自定义短信识别、格式化） */
 object LegacySmsUtil {
@@ -26,21 +22,4 @@ object LegacySmsUtil {
         } catch (_: Exception) { false }
     }
 
-    fun isCustomSms(body: String): Boolean = body.startsWith(CUSTOM_SMS_PREFIX)
-
-    fun formatPickupCode(code: String): String = code.split(",").joinToString(", ") { part ->
-        val t = part.trim()
-        val digits = t.filter { it.isDigit() }
-        if (digits.length >= 8 && digits.length == t.length) digits.chunked(4).joinToString(" ") else t
-    }
-
-    fun dateTimeString(ts: Long): String =
-        SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault()).format(Date(ts))
-
-    fun isSameDay(a: Long, b: Long): Boolean {
-        val c1 = Calendar.getInstance().apply { timeInMillis = a }
-        val c2 = Calendar.getInstance().apply { timeInMillis = b }
-        return c1.get(Calendar.YEAR) == c2.get(Calendar.YEAR) &&
-                c1.get(Calendar.DAY_OF_YEAR) == c2.get(Calendar.DAY_OF_YEAR)
-    }
 }
