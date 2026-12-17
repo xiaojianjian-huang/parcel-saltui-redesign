@@ -248,13 +248,33 @@ object LiveUpdateManager {
             val s = tag ?: original
             return if (s.length > 6) s.take(6) + "…" else s
         }
+        // 显示宽度：中日韩全角按 2、其余按 1。按「宽度单位」而非字符数预算，避免两列总宽超过
+        // 通知正文可用宽度而被 TextView 软换行成第 3 行（Live Update 是系统模板、纯文本，无法用 maxLines 强制）。
         fun dispWidth(s: String): Int =
             s.fold(0) { acc, c -> acc + if (c.code in 0x2E80..0xFFFF) 2 else 1 }
+
+        // A 方式：每列预算 16 宽度单位（两列 + 4 空格 gap ≈ 36，低于正文可用宽度 → 永不软换行 → 固定两行）。
+        val colBudget = 16
+        fun ellipsize(s: String, budget: Int): String {
+            if (dispWidth(s) <= budget) return s
+            val sb = StringBuilder()
+            var w = 0
+            // 预留 1 个全角(2 宽度)给省略号
+            for (c in s) {
+                val cw = if (c.code in 0x2E80..0xFFFF) 2 else 1
+                if (w + cw > budget - 2) break
+                sb.append(c); w += cw
+            }
+            return sb.toString().trimEnd() + "…"
+        }
+
         val gap = " ".repeat(4)
         fun twoCols(items: List<String>): String {
             if (items.isEmpty()) return ""
-            val colWidth = items.maxOf { dispWidth(it) }
-            return items.chunked(2).joinToString("\n") { row ->
+            // 每项再按列预算兜底截断，保证任何情况下每行都不超宽
+            val fitted = items.map { ellipsize(it, colBudget) }
+            val colWidth = fitted.maxOf { dispWidth(it) }
+            return fitted.chunked(2).joinToString("\n") { row ->
                 if (row.size == 2) {
                     val pad = " ".repeat((colWidth - dispWidth(row[0])).coerceAtLeast(0))
                     row[0] + pad + gap + row[1]
@@ -268,10 +288,23 @@ object LiveUpdateManager {
         val codes: String
         if (singleAddr) {
             title = "${pending.size} 件待取 · ${allAddrs.first()}"
+            // 纯取件码：整串保头截断（数字在前，砍尾部）
             codes = twoCols(shown.map { com.parcel.redesign.util.formatCode(it.code) })
         } else {
             title = "${pending.size} 件待取"
-            codes = twoCols(shown.map { "${com.parcel.redesign.util.formatCode(it.code)}·${shortAddr(it.address)}" })
+            // 多地址：取件码·地址。保住取件码，把地址压到剩余预算内，超长地址被二次截断加 …
+            codes = twoCols(shown.map { item ->
+                val code = com.parcel.redesign.util.formatCode(item.code)
+                val addr = shortAddr(item.address)
+                val codeW = dispWidth(code)
+                val addrBudget = colBudget - codeW - 1 // 1 给分隔符「·」
+                if (addrBudget < 3) {
+                    // 剩余预算放不下「一个字+省略号」：取件码优先，地址连同分隔符一起舍弃
+                    code
+                } else {
+                    code + "·" + ellipsize(addr, addrBudget)
+                }
+            })
         }
         show(context, title, codes, "${pending.size}件待取")
     }

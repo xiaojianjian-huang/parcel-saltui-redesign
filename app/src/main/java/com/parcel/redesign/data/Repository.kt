@@ -27,9 +27,9 @@ object Repository {
     }
 
     fun loadProcessResult(ctx: Context): ProcessResult {
-        val daysFilter = Regex("近 (\\d+) 天")
-            .find(Store.getStr(ctx, "filter", "全部"))?.groupValues?.get(1)?.toIntOrNull() ?: 0
-        val system = SmsUtil.readSms(ctx, daysFilter)
+        // 始终读取全部短信并缓存到 result；「近 N 天 / 仅未取件」筛选交给首页做纯内存过滤，
+        // 这样切换筛选不再重复读短信 + 重新解析（原方案每次筛选都全量重载，是首页卡顿主因）。
+        val system = SmsUtil.readSms(ctx, 0)
         val custom = Store.getCustomSms(ctx).map { SmsModel(it.id, it.body, it.timestamp) }
         val all = system + custom
         return process(

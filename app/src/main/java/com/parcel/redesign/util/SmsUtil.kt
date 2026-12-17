@@ -25,7 +25,8 @@ object SmsUtil {
         }
         try {
             val cursor = context.contentResolver.query(
-                Telephony.Sms.CONTENT_URI,
+                // 只读收件箱：取件码短信都在 inbox，避免扫描已发送/草稿等无关短信
+                Telephony.Sms.Inbox.CONTENT_URI,
                 arrayOf("_id", "body", "date"), selection, args, "date DESC"
             )
             cursor?.use {

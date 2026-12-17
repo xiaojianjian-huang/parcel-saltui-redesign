@@ -291,7 +291,7 @@ private fun checkSmsPermission(context: Context): Boolean =
     ContextCompat.checkSelfPermission(context, Manifest.permission.READ_SMS) == PackageManager.PERMISSION_GRANTED
 
 val qrOptions = com.parcel.redesign.util.IdentityCodeLauncher.entries.map { it.label }
-val filterOptions = listOf("全部") + (1..10).map { "近 $it 天" } + listOf("近 30 天", "仅未取件")
+val filterOptions = listOf("全部") + (1..7).map { "近 $it 天" } + listOf("仅未取件")
 
 /* ---------------- 通用外部跳转 ---------------- */
 private fun openApp(context: Context, pkg: String) {
@@ -346,11 +346,26 @@ fun HomeScreen(
         onRefresh()
     }
 
-    // 应用筛选 + 排序 + 隐藏已取件
+    // 应用筛选 + 排序 + 隐藏已取件（全部在内存完成，切换筛选零 IO）
     val completeTimes = remember(result) { Store.getCompleteTimes(context) }
     val now = System.currentTimeMillis()
+    // 「近 N 天」在内存按时间戳过滤，口径与旧版 SQL 一致：当天 00:00 往前推 (N-1) 天。
+    // 数据加载层现在始终读取全部短信，筛选切换无需重新读短信/重新解析。
+    val daysCutoff = remember(filter) {
+        val days = Regex("近 (\\d+) 天").find(filter)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+        if (days > 0) {
+            java.util.Calendar.getInstance().apply {
+                set(java.util.Calendar.HOUR_OF_DAY, 0)
+                set(java.util.Calendar.MINUTE, 0)
+                set(java.util.Calendar.SECOND, 0)
+                set(java.util.Calendar.MILLISECOND, 0)
+                add(java.util.Calendar.DAY_OF_YEAR, -(days - 1))
+            }.timeInMillis
+        } else 0L
+    }
     var groups = result.parcels.map { p ->
         var list = p.smsDataList.toList()
+        if (daysCutoff > 0L) list = list.filter { it.sms.timestamp >= daysCutoff }
         if (filter == "仅未取件") list = list.filterNot { it.isCompleted }
         list = list.filterNot { d ->
             if (!d.isCompleted) false else when (hideCompleted) {
@@ -663,8 +678,8 @@ fun HomeScreen(
                     onClick = {
                         filter = opt
                         Store.saveStr(context, "filter", opt)
+                        // 筛选已改为内存过滤，无需重新读短信；改 filter 会直接重组列表
                         showFilter = false
-                        onRefresh()
                     }
                 )
             }
