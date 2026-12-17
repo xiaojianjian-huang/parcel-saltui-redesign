@@ -13,6 +13,7 @@ import com.parcel.redesign.worker.NotificationListenerHealthWorker
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
+import kotlinx.coroutines.launch
 import java.util.concurrent.TimeUnit
 
 /** 开机/升级后恢复监听与小部件（移植自原项目） */
@@ -22,6 +23,24 @@ class BootReceiver : BroadcastReceiver() {
             val action = intent?.action ?: return
             if (action != Intent.ACTION_BOOT_COMPLETED && action != Intent.ACTION_USER_UNLOCKED &&
                 action != Intent.ACTION_MY_PACKAGE_REPLACED) return
+
+            // 恢复「每日定时」实况的时段闹钟：开机/升级后 AlarmManager 闹钟全部丢失，必须重排。
+            // 放在监听权限检查之前，即使未授予通知监听权限也能恢复闹钟；后台同步一次以决定当前是否上岛。
+            try {
+                com.parcel.redesign.util.LiveUpdateManager.schedulePeriodAlarms(context)
+                val pendingBoot = goAsync()
+                kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+                    try {
+                        if (com.parcel.redesign.util.LiveUpdateManager.isEnabled(context)) {
+                            com.parcel.redesign.util.LiveUpdateManager.syncFromRepository(context)
+                        }
+                    } catch (_: Exception) {
+                    } finally {
+                        pendingBoot.finish()
+                    }
+                }
+            } catch (_: Exception) {}
+
             if (!NotificationManagerCompat.getEnabledListenerPackages(context).contains(context.packageName)) return
 
             try {

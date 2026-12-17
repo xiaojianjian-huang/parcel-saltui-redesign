@@ -89,6 +89,11 @@ object Store {
         } catch (e: Exception) { emptyMap() }
     }
 
+    /** 地址的显示文本：优先用用户自定义的标签，没有映射时回退到原始（解析）地址。
+     *  仅用于界面展示；规则匹配、解析结果等数据层必须保留原始地址，不可调用此方法。 */
+    fun displayAddress(ctx: Context, original: String): String =
+        getAddressMappings(ctx)[original]?.takeIf { it.isNotBlank() } ?: original
+
     fun saveAddressMapping(ctx: Context, original: String, tag: String) {
         val map = getAddressMappings(ctx).toMutableMap()
         map[original] = tag

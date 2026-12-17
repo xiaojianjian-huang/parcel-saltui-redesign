@@ -39,6 +39,7 @@ import java.util.regex.Pattern
 @OptIn(UnstableSaltUiApi::class)
 @Composable
 fun AddressEditField(
+    context: Context,
     text: String,
     onChange: (String) -> Unit,
     hint: String = "",
@@ -54,6 +55,8 @@ fun AddressEditField(
             color = SaltTheme.colors.subText,
             modifier = Modifier.padding(horizontal = SaltTheme.dimens.padding, vertical = 2.dp)
         )
+        // 与输入框间距：label 底部 2dp + Spacer 6dp = 8dp（padding÷2），与 LabeledEdit 一致
+        Spacer(modifier = Modifier.height(6.dp))
         // 输入框与 LabeledEdit 的 TintedItemEdit 完全同构：带背景色差把输入区框出来，
         // 内容起点与其它字段左右对齐；下拉箭头叠加在右侧并让出 40.dp 空间。
         Box(modifier = Modifier.fillMaxWidth()
@@ -96,8 +99,11 @@ fun AddressEditField(
             )
         } else {
             existingAddresses.forEach { addr ->
+                // 显示优先用自定义地址标签；点击仍回填原始地址 addr，保证规则匹配数据不被标签污染
+                val label = Store.displayAddress(context, addr)
+                val shown = if (label != addr) "$label（$addr）" else addr
                 radioItem(
-                    text = { Text(addr, color = SaltTheme.colors.text) },
+                    text = { Text(shown, color = SaltTheme.colors.text) },
                     selected = text == addr,
                     onClick = { onChange(addr); expanded = false }
                 )
@@ -119,7 +125,9 @@ fun AddRuleScreen(
     onAdded: () -> Unit
 ) {
     val isEdit = editType.isNotBlank()
-    val displayName = if (isEdit) Store.getRuleMeta(context, editType, editValue).second else ""
+    // 外显名称优先显示用户自定义地址标签，无映射时回退到保存时的解析地址
+    val rawDisplayName = if (isEdit) Store.getRuleMeta(context, editType, editValue).second else ""
+    val displayName = if (rawDisplayName.isNotBlank()) Store.displayAddress(context, rawDisplayName) else ""
     var sms by remember { mutableStateOf(message) }
 
     // 编辑模式：优先读表单快照，完整还原「原来填写的数据」；旧规则无快照则重新识别短信补全
@@ -183,7 +191,7 @@ fun AddRuleScreen(
         ScreenCard {
             LabeledEdit(label = "取件码", text = code, onChange = { code = it }, hint = "如 5-3-8021")
             LabeledEdit(label = "取件码关键词", text = codeKeyword, onChange = { codeKeyword = it }, hint = "取件码前缀关键词")
-            AddressEditField(text = address, onChange = { address = it }, hint = "如 3号快递柜", existingAddresses = existingAddresses)
+            AddressEditField(context = context, text = address, onChange = { address = it }, hint = "如 3号快递柜", existingAddresses = existingAddresses)
             LabeledEdit(label = "柜机号", text = locker, onChange = { locker = it }, hint = "选填")
             LabeledEdit(label = "格口", text = compartment, onChange = { compartment = it }, hint = "选填")
             LabeledEdit(label = "忽略关键词", text = ignore, onChange = { ignore = it }, hint = "不解析关键词")

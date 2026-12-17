@@ -8,10 +8,16 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import androidx.core.app.NotificationCompat
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import com.parcel.redesign.MainActivity
 import com.parcel.redesign.R
+import com.parcel.redesign.data.ParcelData
+import com.parcel.redesign.data.Repository
 import com.parcel.redesign.data.Store
 import com.parcel.redesign.receiver.LiveUpdateCancelReceiver
+import com.parcel.redesign.receiver.LiveUpdateStartReceiver
 
 /**
  * 安卓 Live Update（状态栏「岛」/灵动胶囊）取件码显示。
@@ -19,10 +25,25 @@ import com.parcel.redesign.receiver.LiveUpdateCancelReceiver
  * 通过 setShortCriticalText 在岛(chip)上显示取件码，并可按用户设置的显示时长自动结束。
  */
 object LiveUpdateManager {
+    /**
+     * 同步信号：任何影响岛显示的操作（开关、显示方式、显示时段、筛选、数据变更、回前台）
+     * 都调用 requestSync() 递增；主页的同步 effect 收集此信号后，无条件按
+     * 「实况开关 + 当前时段 + 是否有待取件」重新决定显示或取消，避免"改了设置却不上岛/不下岛"。
+     */
+    private val _syncTick = MutableStateFlow(0)
+    val syncTick: StateFlow<Int> = _syncTick.asStateFlow()
+    fun requestSync() { _syncTick.value++ }
+
     const val CHANNEL_ID = "parcel_live_update"
     const val CHANNEL_NAME = "取件码实时动态"
     const val NOTIFICATION_ID = 20251
     const val ACTION_CANCEL = "com.parcel.redesign.LIVE_UPDATE_CANCEL"
+    const val ACTION_SHOW = "com.parcel.redesign.LIVE_UPDATE_SHOW"
+    const val ACTION_PERIOD_END = "com.parcel.redesign.LIVE_UPDATE_PERIOD_END"
+    // PendingIntent requestCode：SHOW / 用户关闭 / 到点结束必须互不相同，否则 set 会互相覆盖
+    private const val REQ_SHOW = 302
+    private const val REQ_CANCEL = 301
+    private const val REQ_PERIOD_END = 303
     // 设置键
     const val KEY_ENABLED = "live_update_enabled"
     const val KEY_MODE = "live_update_mode"
@@ -57,7 +78,7 @@ object LiveUpdateManager {
         }
     }
 
-    /** 在岛上显示取件码；title 为地址，codes 为取件码文本，chipText 为岛上的简短取件码 */
+    /** 在岛上显示取件信息；title 为标题，codes 为展开后的取件码文本，chipText 为岛(chip)上的简短文字 */
     fun show(context: Context, title: String, codes: String, chipText: String) {
         if (!isEnabled(context)) return
         createChannel(context)
@@ -68,7 +89,7 @@ object LiveUpdateManager {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val cancel = PendingIntent.getBroadcast(
-            context, 301,
+            context, REQ_CANCEL,
             Intent(context, LiveUpdateCancelReceiver::class.java).apply { action = ACTION_CANCEL },
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
@@ -96,7 +117,7 @@ object LiveUpdateManager {
         } catch (_: Exception) {
         }
 
-        scheduleCancel(context)
+        schedulePeriodAlarms(context)
     }
 
     /**
@@ -109,32 +130,150 @@ object LiveUpdateManager {
         return true
     }
 
-    /** 按显示方式安排自动结束：有件常驻不自动结束；每日定时在时段结束时结束 */
-    fun scheduleCancel(context: Context) {
-        val cancel = PendingIntent.getBroadcast(
-            context, 301,
-            Intent(context, LiveUpdateCancelReceiver::class.java).apply { action = ACTION_CANCEL },
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-        // 有件常驻：取消任何已排定的自动结束
-        if (getMode(context) != MODE_DAILY) {
-            try {
-                (context.getSystemService(Context.ALARM_SERVICE) as AlarmManager).cancel(cancel)
-            } catch (_: Exception) {}
+    /** 兼容旧调用点：安排时段闹钟（现在同时排开始与结束，见 schedulePeriodAlarms） */
+    fun scheduleCancel(context: Context) = schedulePeriodAlarms(context)
+
+    /**
+     * 按显示方式安排时段闹钟：
+     * - 有件常驻 / 未开启：撤销所有闹钟。
+     * - 每日定时：排两个闹钟——时段起点发 ACTION_SHOW 上岛、时段终点发 ACTION_CANCEL 下岛。
+     *   两个闹钟都取「严格晚于当前时刻的最近边界」，避免广播触发后重排到过去时刻造成自激循环。
+     */
+    fun schedulePeriodAlarms(context: Context) {
+        val am = try {
+            context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        } catch (_: Exception) { return }
+
+        // 非「每日定时」或「全天」（全天=一直显示，无上岛/下岛边界）：不需要闹钟，撤销掉
+        if (!isEnabled(context) || getMode(context) != MODE_DAILY || getPeriod(context) == PERIOD_ALL_DAY) {
+            try { am.cancel(showPI(context)); am.cancel(cancelPI(context)) } catch (_: Exception) {}
             return
         }
-        // 每日定时：计算当前时段的结束时刻；全天则次日 00:00 结束
-        val endMs = periodEndMillis(context)
-        val triggerAt = if (endMs > System.currentTimeMillis()) endMs else System.currentTimeMillis() + 60_000L
+
         try {
-            val am = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, cancel)
-            } else {
-                am.set(AlarmManager.RTC_WAKEUP, triggerAt, cancel)
-            }
-        } catch (_: Exception) {
+            setAlarm(am, nextBoundaryMillis(context, start = true), showPI(context))
+            setAlarm(am, nextBoundaryMillis(context, start = false), cancelPI(context))
+        } catch (_: Exception) {}
+    }
+
+    private fun showPI(context: Context): PendingIntent = PendingIntent.getBroadcast(
+        context, REQ_SHOW,
+        Intent(context, LiveUpdateStartReceiver::class.java).apply { action = ACTION_SHOW },
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+    )
+
+    /** 时段终点闹钟：发到 StartReceiver，由它统一「下岛 + 排下一天的闹钟」形成循环 */
+    private fun cancelPI(context: Context): PendingIntent = PendingIntent.getBroadcast(
+        context, REQ_PERIOD_END,
+        Intent(context, LiveUpdateStartReceiver::class.java).apply { action = ACTION_PERIOD_END },
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+    )
+
+    private fun setAlarm(am: AlarmManager, atMs: Long, pi: PendingIntent) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atMs, pi)
+        } else {
+            am.set(AlarmManager.RTC_WAKEUP, atMs, pi)
         }
+    }
+
+    /**
+     * 求时段边界中「严格晚于当前时刻」的最近时刻（毫秒）。
+     * start=true 取时段起点，start=false 取时段终点。
+     * - 普通时段(s<=e)：起点/终点都在同一天；
+     * - 跨天时段(s>e)：终点落在次日；
+     * - 全天：等价于 00:00 起点、次日 00:00 终点。
+     * 必须严格 > now：若排在过去，setExact 会立即触发广播→同步里又重排同一个过去时刻→形成自激循环。
+     */
+    private fun nextBoundaryMillis(context: Context, start: Boolean): Long {
+        val period = getPeriod(context)
+        val (s, e) = if (period == PERIOD_ALL_DAY) 0 to 1440
+                     else (parsePeriodMinutes(period) ?: return System.currentTimeMillis() + 60_000L)
+        val crossDay = s > e
+        val minute = if (start) s else e
+        val now = System.currentTimeMillis()
+        val cal = java.util.Calendar.getInstance()
+        var best = Long.MAX_VALUE
+        // 候选日：昨天/今天/明天/后天，足以覆盖跨天时段起点与次日终点
+        for (dayOffset in -1..2) {
+            val endDayOffset = if (!start && crossDay) dayOffset + 1 else dayOffset
+            val t = boundaryAt(cal, endDayOffset, minute)
+            if (t > now && t < best) best = t
+        }
+        return if (best == Long.MAX_VALUE) now + 86_400_000L else best
+    }
+
+    private fun boundaryAt(base: java.util.Calendar, dayOffset: Int, minuteOfDay: Int): Long {
+        val cal = java.util.Calendar.getInstance()
+        cal.timeInMillis = base.timeInMillis
+        cal.add(java.util.Calendar.DAY_OF_MONTH, dayOffset)
+        cal.set(java.util.Calendar.HOUR_OF_DAY, minuteOfDay / 60)
+        cal.set(java.util.Calendar.MINUTE, minuteOfDay % 60)
+        cal.set(java.util.Calendar.SECOND, 0)
+        cal.set(java.util.Calendar.MILLISECOND, 0)
+        return cal.timeInMillis
+    }
+
+    /** 后台同步入口：加载当前待取件数据，按开关+时段+排序重算一次岛（请在 IO 线程调用） */
+    fun syncFromRepository(context: Context) {
+        val result = Repository.loadProcessResult(context)
+        syncFromData(context, result.parcels, getSortMode(context))
+    }
+
+    fun getSortMode(context: Context): String =
+        Store.getStr(context, "sort", "名称顺序").let { if (it == "默认排序") "名称顺序" else it }
+
+    /**
+     * 按「开关 + 当前时段 + 待取件 + 排序/地址规则」统一重算岛的显示或取消。
+     * 主页 effect 与「开始闹钟」接收器共用这一份，避免两处逻辑分叉。
+     */
+    fun syncFromData(context: Context, parcels: List<ParcelData>, sortMode: String) {
+        if (!isEnabled(context)) { cancel(context); return }
+        if (!shouldShowNow(context)) {
+            // 当前不在时段：先移除通知，但要为下一个时段起点排好「开始闹钟」，并安排本次时段结束的「取消闹钟」
+            cancelNotification(context)
+            schedulePeriodAlarms(context)
+            return
+        }
+        val pending = parcels.flatMap { group ->
+            val notDone = group.smsDataList.filterNot { it.isCompleted }
+            if (sortMode == "时间倒序") notDone.sortedByDescending { it.sms.timestamp } else notDone
+        }
+        // 时段内但无待取件：下岛但保留闹钟，等待下一边界自动重算（保持每日循环）
+        if (pending.isEmpty()) { cancelNotification(context); schedulePeriodAlarms(context); return }
+
+        val mappings = Store.getAddressMappings(context)
+        fun shortAddr(original: String): String {
+            val tag = mappings[original]?.takeIf { it.isNotBlank() }
+            val s = tag ?: original
+            return if (s.length > 6) s.take(6) + "…" else s
+        }
+        fun dispWidth(s: String): Int =
+            s.fold(0) { acc, c -> acc + if (c.code in 0x2E80..0xFFFF) 2 else 1 }
+        val gap = " ".repeat(4)
+        fun twoCols(items: List<String>): String {
+            if (items.isEmpty()) return ""
+            val colWidth = items.maxOf { dispWidth(it) }
+            return items.chunked(2).joinToString("\n") { row ->
+                if (row.size == 2) {
+                    val pad = " ".repeat((colWidth - dispWidth(row[0])).coerceAtLeast(0))
+                    row[0] + pad + gap + row[1]
+                } else row[0]
+            }
+        }
+        val shown = pending.take(4)
+        val allAddrs = shown.map { shortAddr(it.address) }
+        val singleAddr = allAddrs.distinct().size <= 1
+        val title: String
+        val codes: String
+        if (singleAddr) {
+            title = "${pending.size} 件待取 · ${allAddrs.first()}"
+            codes = twoCols(shown.map { com.parcel.redesign.util.formatCode(it.code) })
+        } else {
+            title = "${pending.size} 件待取"
+            codes = twoCols(shown.map { "${com.parcel.redesign.util.formatCode(it.code)}·${shortAddr(it.address)}" })
+        }
+        show(context, title, codes, "${pending.size}件待取")
     }
 
     /** 当前时间是否落在设定时段内（分钟级，支持自定义 HH:mm-HH:mm） */
@@ -195,19 +334,22 @@ object LiveUpdateManager {
     fun isCustomPeriod(period: String): Boolean =
         period != PERIOD_ALL_DAY && period !in PERIOD_OPTIONS
 
-    fun cancel(context: Context) {
+    /** 只移除通知，不触碰时段闹钟（用于「当前不在时段」分支：通知要下掉，但闹钟要留着到点上岛） */
+    fun cancelNotification(context: Context) {
         try {
             val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             nm.cancel(NOTIFICATION_ID)
-            val cancel = PendingIntent.getBroadcast(
-                context, 301,
-                Intent(context, LiveUpdateCancelReceiver::class.java).apply { action = ACTION_CANCEL },
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            )
+        } catch (_: Exception) {}
+    }
+
+    /** 移除通知并撤销所有时段闹钟（开始 + 结束） */
+    fun cancel(context: Context) {
+        cancelNotification(context)
+        try {
             val am = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-            am.cancel(cancel)
-        } catch (_: Exception) {
-        }
+            am.cancel(showPI(context))
+            am.cancel(cancelPI(context))
+        } catch (_: Exception) {}
     }
 
     /** 系统是否允许用户发布 Live Update（用于设置页提示/跳转） */

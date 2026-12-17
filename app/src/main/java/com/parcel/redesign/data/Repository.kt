@@ -37,7 +37,8 @@ object Repository {
             buildParser(ctx),
             Store.getSet(ctx, "completedIds").toList(),
             Store.getAddressMappings(ctx),
-            Store.getEdits(ctx)
+            Store.getEdits(ctx),
+            preferLocker = Store.getBool(ctx, "prefer_locker", true)
         )
     }
 
@@ -46,7 +47,8 @@ object Repository {
         parser: SmsParser,
         completedIds: List<String>,
         mappings: Map<String, String>,
-        edits: Map<String, ParseEdit> = emptyMap()
+        edits: Map<String, ParseEdit> = emptyMap(),
+        preferLocker: Boolean = true
     ): ProcessResult {
         val success = mutableListOf<SmsData>()
         val map = linkedMapOf<String, ParcelData>()
@@ -60,10 +62,13 @@ object Repository {
             } ?: parser.parseSms(sms.body)
             if (r.success) {
                 val key = "${sms.id}_${sms.timestamp}"
-                val groupAddr = mappings[r.address] ?: r.address
+                // 地址字段始终是中文地址（用于添加页/规则页/岛上的显示）；
+                // 分组维度与地址显示解耦：开启「优先显示柜机号」时按柜号分组（分组标题为「N号柜」），否则按地址分组。
+                val displayAddress = mappings[r.address] ?: r.address
+                val groupTitle = if (preferLocker && r.lockerNumber.isNotBlank()) "${r.lockerNumber}号柜" else displayAddress
                 val data = SmsData(r.address, r.code, sms, key, false, r.lockerNumber, r.compartmentNumber)
                 success.add(data)
-                val parcel = map.getOrPut(groupAddr) { ParcelData(groupAddr, mutableListOf()) }
+                val parcel = map.getOrPut(groupTitle) { ParcelData(groupTitle, mutableListOf()) }
                 val dup = parcel.smsDataList.any {
                     it.address == data.address && it.code == data.code && isSameDay(it.sms.timestamp, sms.timestamp)
                 }

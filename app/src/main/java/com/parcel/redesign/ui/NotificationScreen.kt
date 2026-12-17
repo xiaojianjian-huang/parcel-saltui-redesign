@@ -122,13 +122,14 @@ fun NotificationScreen(nav: NavController, context: Context) {
         }
 
         ItemOuterTitle(text = "监听的应用")
+        val listenedApps = listOf(
+            ThirdPartyDefaults.PDD_PACKAGE to "拼多多",
+            ThirdPartyDefaults.DOUYIN_PACKAGE to "抖音",
+            ThirdPartyDefaults.XHS_PACKAGE to "小红书",
+            ThirdPartyDefaults.WECHAT_PACKAGE to "微信（会话名）"
+        )
         ScreenCard {
-            listOf(
-                ThirdPartyDefaults.PDD_PACKAGE to "拼多多",
-                ThirdPartyDefaults.DOUYIN_PACKAGE to "抖音",
-                ThirdPartyDefaults.XHS_PACKAGE to "小红书",
-                ThirdPartyDefaults.WECHAT_PACKAGE to "微信（会话名）"
-            ).forEach { (pkg, label) ->
+            listenedApps.forEachIndexed { index, (pkg, label) ->
                 ItemSwitcher(
                     // state 只反映真实存储值，不再与 mainSwitch 做「与」运算（否则总开关关闭/未授权时永远打不开）
                     state = pkgSwitches[pkg] ?: false,
@@ -148,6 +149,11 @@ fun NotificationScreen(nav: NavController, context: Context) {
                     onChange = { v -> pkgTitles[pkg] = v; LegacyData.setAppTitle(context, pkg, v) },
                     hint = if (pkg == ThirdPartyDefaults.WECHAT_PACKAGE) "会话名（多个用逗号分隔）" else "监听标题"
                 )
+                // 最后一个输入框底部补 subPadding(12dp)：Card 本身无 content padding，
+                // 中间项靠下一个 Item 的顶部内边距撑开，末项无后继 Item 故需单独补，避免贴住卡片底边
+                if (index == listenedApps.lastIndex) {
+                    Spacer(modifier = Modifier.height(SaltTheme.dimens.subPadding))
+                }
             }
         }
 

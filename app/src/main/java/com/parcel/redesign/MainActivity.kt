@@ -144,22 +144,16 @@ fun ParcelApp(context: Context, goAddState: MutableState<Boolean> = mutableState
         com.parcel.redesign.widget.WidgetRefresher.refreshFromResult(context, result)
     }
 
-    // 数据变化时同步 Live Update（岛）：有待取件则显示，否则取消
-    LaunchedEffect(result) {
+    // 实况同步信号：开关/显示方式/时段/筛选/数据变更等任何相关操作都会递增，
+    // 触发下方 effect 无条件按「开关 + 时段 + 是否有待取」重算显示或取消
+    val liveSyncTick by com.parcel.redesign.util.LiveUpdateManager.syncTick.collectAsState()
+
+    // 数据或同步信号变化时同步 Live Update（岛）：
+    // 统一走 LiveUpdateManager.syncFromData，与「每日定时」到点闹钟的后台接收器共用同一份逻辑，
+    // 避免主页与后台两处岛内容/排序/时段判断分叉。
+    LaunchedEffect(result, sortMode, liveSyncTick) {
         try {
-            val live = com.parcel.redesign.util.LiveUpdateManager
-            if (live.isEnabled(context) && live.shouldShowNow(context)) {
-                val pending = result.parcels.flatMap { it.smsDataList }.filterNot { it.isCompleted }
-                if (pending.isEmpty()) {
-                    live.cancel(context)
-                } else {
-                    val first = pending.first()
-                    val codes = pending.joinToString("\n") { com.parcel.redesign.util.formatCode(it.code) }
-                    live.show(context, "${pending.size} 件待取 · ${first.address}", codes, com.parcel.redesign.util.formatCode(first.code))
-                }
-            } else {
-                live.cancel(context)
-            }
+            com.parcel.redesign.util.LiveUpdateManager.syncFromData(context, result.parcels, sortMode)
         } catch (_: Exception) {}
     }
 
@@ -182,6 +176,9 @@ fun ParcelApp(context: Context, goAddState: MutableState<Boolean> = mutableState
             override fun onResume(owner: androidx.lifecycle.LifecycleOwner) {
                 // 跳过 observer 刚注册时立刻回调的首次 onResume（此时 produceState 已加载一次）
                 if (firstResume) { firstResume = false; return }
+                // 回前台无条件通知实况重算（不受 1s 节流影响）：覆盖「去系统实时动态设置授权后返回」
+                // 以及「每日定时时段跨界后回前台」等无数据变更、但岛应显示/消失的场景
+                com.parcel.redesign.util.LiveUpdateManager.requestSync()
                 // 距上次加载不足 1s 不重复读全量短信，避免权限弹窗返回等场景重复加载
                 if (System.currentTimeMillis() - lastLoadedAt < 1000L) return
                 dataVersion++
@@ -526,9 +523,26 @@ fun HomeScreen(
                 // 横向布局：顶部地址栏「+ 地址标签(可滑动/点击居中) ✓」+ HorizontalPager 按地址分页
                 val pagerState = rememberPagerState(pageCount = { groups.size })
                 val pagerScope = rememberCoroutineScope()
-                // 地址数量变化后防止当前页越界导致崩溃
-                LaunchedEffect(groups.size) {
-                    if (pagerState.currentPage >= groups.size) pagerState.scrollToPage(0)
+                // 恢复已取件码会让该地址的未取件数由 0 变正，groups 随之重排、该地址前移。
+                // 若卡位仍按页索引(currentPage)记录，索引不变但对应地址已变，卡位就会「跑到」别的地址。
+                // 因此在地址顺序变化时，取「变化前当前页的地址」，重排后找到它的新索引重新定位，
+                // 让卡位跟着这个地址一起前移。
+                val addresses = groups.map { it.address }
+                var prevAddresses by remember { mutableStateOf<List<String>>(emptyList()) }
+                LaunchedEffect(addresses.joinToString("\u0001")) {
+                    if (prevAddresses.isNotEmpty() && prevAddresses != addresses &&
+                        pagerState.currentPage < prevAddresses.size) {
+                        val addrBefore = prevAddresses[pagerState.currentPage]
+                        val newIndex = addresses.indexOf(addrBefore)
+                        if (newIndex in addresses.indices && newIndex != pagerState.currentPage) {
+                            pagerState.scrollToPage(newIndex)
+                        }
+                    }
+                    // 地址数量减少导致当前页越界时退回首页
+                    if (pagerState.currentPage >= groups.size && groups.isNotEmpty()) {
+                        pagerState.scrollToPage(0)
+                    }
+                    prevAddresses = addresses
                 }
                 Column(modifier = Modifier.fillMaxSize().weight(1f)) {
                     // 顶部横向地址栏：最左加号 + 中间地址标签 + 最右勾选
@@ -803,6 +817,8 @@ fun SettingsScreen(
                     onChange = { v ->
                         liveEnabled = v
                         com.parcel.redesign.util.LiveUpdateManager.saveEnabled(context, v)
+                        // 通知实况同步：关闭时 effect 会重算并 cancel；打开时 effect 会按当前时段/待取件显示
+                        com.parcel.redesign.util.LiveUpdateManager.requestSync()
                         if (!v) {
                             com.parcel.redesign.util.LiveUpdateManager.cancel(context)
                         } else {
@@ -835,13 +851,15 @@ fun SettingsScreen(
                     text = "岛上显示取件码",
                     sub = "以实时动态在状态栏岛/胶囊显示取件码"
                 )
-                ItemDropdown(text = "显示时间", value = liveMode, sub = "选择岛上取件码的显示方式") {
+                ItemDropdown(text = "显示方式", value = liveMode, sub = "选择岛上取件码的显示方式") {
                     com.parcel.redesign.util.LiveUpdateManager.MODE_OPTIONS.forEach { opt ->
                         PopupMenuItem(
                             onClick = {
                                 liveMode = opt
                                 com.parcel.redesign.util.LiveUpdateManager.saveMode(context, opt)
                                 com.parcel.redesign.util.LiveUpdateManager.scheduleCancel(context)
+                                // 切换「有件常驻/每日定时」后立即按新方式重算：定时时段外应下岛
+                                com.parcel.redesign.util.LiveUpdateManager.requestSync()
                                 state.dismiss()
                             },
                             selected = liveMode == opt,
@@ -850,31 +868,15 @@ fun SettingsScreen(
                     }
                 }
                 if (liveMode == com.parcel.redesign.util.LiveUpdateManager.MODE_DAILY) {
-                    // 自定义时段在下拉里显示为「自定义 HH:mm-HH:mm」，预设项保持原样
+                    // 直接以跳转箭头进入滑条页；value 显示当前时段
                     val liveValueLabel = if (com.parcel.redesign.util.LiveUpdateManager.isCustomPeriod(livePeriod))
                         "自定义 $livePeriod" else livePeriod
-                    ItemDropdown(text = "显示时段", value = liveValueLabel, sub = "每日定时显示的时段，可选自定义") {
-                        com.parcel.redesign.util.LiveUpdateManager.PERIOD_OPTIONS.forEach { opt ->
-                            PopupMenuItem(
-                                onClick = {
-                                    livePeriod = opt
-                                    com.parcel.redesign.util.LiveUpdateManager.savePeriod(context, opt)
-                                    com.parcel.redesign.util.LiveUpdateManager.scheduleCancel(context)
-                                    state.dismiss()
-                                },
-                                selected = livePeriod == opt,
-                                text = opt
-                            )
-                        }
-                        PopupMenuItem(
-                            onClick = {
-                                state.dismiss()
-                                showTimePicker = true
-                            },
-                            selected = com.parcel.redesign.util.LiveUpdateManager.isCustomPeriod(livePeriod),
-                            text = "自定义…"
-                        )
-                    }
+                    Item(
+                        onClick = { showTimePicker = true },
+                        text = "显示时段",
+                        sub = "自定义上岛时段",
+                        tag = liveValueLabel
+                    )
                 }
             }
 
@@ -897,6 +899,8 @@ fun SettingsScreen(
                         livePeriod = period
                         com.parcel.redesign.util.LiveUpdateManager.savePeriod(context, period)
                         com.parcel.redesign.util.LiveUpdateManager.scheduleCancel(context)
+                        // 时段变更后立即按新时段判断在岛内/岛外
+                        com.parcel.redesign.util.LiveUpdateManager.requestSync()
                         showTimePicker = false
                     }
                 )
@@ -965,6 +969,8 @@ fun LabeledEdit(label: String, text: String, onChange: (String) -> Unit, hint: S
             color = SaltTheme.colors.subText,
             modifier = Modifier.padding(horizontal = SaltTheme.dimens.padding, vertical = 2.dp)
         )
+        // 与输入框间距：label 底部 2dp + Spacer 6dp = 8dp（padding÷2），松紧适中
+        Spacer(modifier = Modifier.height(6.dp))
         TintedItemEdit(text = text, onChange = onChange, hint = hint)
     }
 }
@@ -1013,6 +1019,7 @@ fun AddScreen(nav: NavController, context: Context, existingAddresses: List<Stri
             LabeledEdit(label = "取件码", text = editCode, onChange = { editCode = it }, hint = "如 5-3-8021")
             // 取件地址：与「取件码」同字号的小标签 + 输入框 + 右侧下拉小箭头，去掉多余说明文字
             AddressEditField(
+                context = context,
                 text = editAddress,
                 onChange = { editAddress = it },
                 hint = "如菜鸟驿站",
@@ -1189,10 +1196,11 @@ private fun RuleEntryRow(
     val colors = SaltTheme.colors
     val anchor = rememberPopupMenuAnchor()
     var expanded by remember { mutableStateOf(false) }
-    // 外显：优先显示元信息里的地址；地址规则的值本身就是地址可直接显示；其余显示类型名，绝不显示正则原文
+    // 外显：优先显示用户自定义地址标签，无映射时回退到元信息里的解析地址；
+    // 地址规则的值本身就是地址可直接显示；其余显示类型名，绝不显示正则原文
     val display = when {
-        entry.display.isNotBlank() -> entry.display
-        entry.type == "address" -> entry.value
+        entry.display.isNotBlank() -> com.parcel.redesign.data.Store.displayAddress(context, entry.display)
+        entry.type == "address" -> com.parcel.redesign.data.Store.displayAddress(context, entry.value)
         else -> entry.label
     }
 

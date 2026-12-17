@@ -22,8 +22,16 @@ class SmsParser {
         Pattern.compile("""(?:[0-9]+|[零〇一二两三四五六七八九十百]+)号(?:柜|快递柜|丰巢柜|蜂巢柜|熊猫柜|兔喜快递柜)\s*(?:领取|取件)?\s*([A-Za-z0-9\-*—_]+)""")
     private val unitAfterNumberPattern: Pattern =
         Pattern.compile("""^(小时|天|日|分钟|秒|元|件|个|月|年|折)""")
+    // 内置地址规则：用 \p{L}\p{N} 覆盖中文（\w 在 JVM 下不匹配中文，导致中文地址识别不到、只能回退到「N号柜」）。
+    // 并把「N号柜 / 快递柜 / 智能柜」等柜号词作为终止锚点，避免柜号被吞进地址。
     private val addressPattern: Pattern =
-        Pattern.compile("""(?i)(地址|收货地址|送货地址|位于|放至|已到达|到达|已到|送达|到|已放入|已存放至|已存放|放入)[\s\S]*?([\w\s-]+?(?:门牌|驿站|快递点|门面|柜|,|，|。|$|[“”"'」』]))""")
+        Pattern.compile("""(?i)(地址|收货地址|送货地址|位于|放至|已到达|到达|已到|送达|到|已放入|已存放至|已存放|放入|在(?!\d))[\s\S]*?([\p{L}\p{N}\s\-]+?)(?:[0-9]+|[零〇一二两三四五六七八九十百]+)?号?(?:快递柜|丰巢柜|蜂巢柜|熊猫柜|兔喜快递柜|智能柜|柜|门牌|驿站|快递点|门面|存放|领取|放置|存入|,|，|。|$|[“”"'」』])""")
+    // 显式「地址：xxx」标签：置信度最高的地址来源，命中即优先采用（如菜鸟驿站短信末尾的「地址：南社大街…」）
+    private val explicitAddressPattern: Pattern =
+        Pattern.compile("""(?:详细地址|收货地址|收件地址|取件地址|投递地址|地址)\s*[:：为]?\s*([\p{L}\p{N}\s\-]+?)(?:[，,。;；]|$|[“”"'」』]|取)""")
+    // 兜底：从地址尾部剥离「N号柜 / 快递柜 / 智能柜」及其后的内容（柜机号、格口已单独识别）
+    private val lockerTailPattern: Pattern =
+        Pattern.compile("""\s*(?:[0-9]+|[零〇一二两三四五六七八九十百]+)号?(?:快递柜|丰巢柜|蜂巢柜|熊猫柜|兔喜快递柜|智能柜|柜)[\s\S]*$""")
     private val codePattern: Pattern = Pattern.compile(
         """(?i)(请用|取件码为|提货号为|取货码为|提货码为|取件码"|提货号"|取货码"|提货码"|凭"|取件码“|提货号“|取货码“|提货码“|凭“|取件码（|提货号（|取货码（|提货码（|凭（|取件码『|提货号『|取货码『|提货码『|凭『|取件码【|提货号【|取货码【|提货码【|凭【|取件码\(|提货号\(|取货码\(|提货码\(|凭\(|取件码\[|提货号\[|取货码\[|提货码\[|凭\[|取件码|提货号|取货码|提货码|凭|签收码|操作码|提货编码|快件编号|快件编码|快件码|提货编号|取件编码|取件编号|收货编码|签收编码|取件編號|提貨號碼|運單碼|快遞碼|快件碼|包裹碼|貨品碼)\s*[：:]?\s*[A-Za-z0-9\s-*—]{2,}(?:[，,、][A-Za-z0-9\s-*—]{2,})*"""
     )
@@ -68,23 +76,39 @@ class SmsParser {
             }
         }
 
+        // 地址字段始终「中文地址优先」，不再受「优先显示柜机号」开关影响：
+        // 开关只决定首页按什么维度分组（见 Repository.process 的 preferLocker），不决定地址字段内容。
+        // 优先级：自定义规则 > 显式「地址：」标签 > 通用中文地址正则 > 纯柜号兜底。
         if (foundAddress.isEmpty()) {
-            if (preferLockerAddress) {
-                val lm: Matcher = lockerPattern.matcher(sms)
-                foundAddress = if (lm.find()) {
-                    val raw = lm.group(1) ?: ""
-                    (lm.group() ?: "").replaceFirst(raw, normalizeLockerNumber(raw))
-                } else ""
+            // 最高优先级：短信里显式写的「地址：xxx」标签，置信度最高
+            val em: Matcher = explicitAddressPattern.matcher(sms)
+            var explicitLongest = ""
+            while (em.find()) {
+                val cur = em.group(1)?.toString() ?: ""
+                if (cur.length > explicitLongest.length) explicitLongest = cur
             }
-            if (foundAddress.isEmpty()) {
-                val am: Matcher = addressPattern.matcher(sms)
-                var longest = ""
-                while (am.find()) {
-                    val cur = am.group(2)?.toString() ?: ""
-                    if (cur.length > longest.length) longest = cur
-                }
-                foundAddress = longest
+            if (explicitLongest.length >= 2) foundAddress = explicitLongest
+        }
+
+        if (foundAddress.isEmpty()) {
+            // 通用中文地址正则：支持「到/在/到达…」等引导词，并把「N号柜/智能柜/存放」作为终止锚点，柜号不会被吞进地址
+            val am: Matcher = addressPattern.matcher(sms)
+            var longest = ""
+            while (am.find()) {
+                val cur = am.group(2)?.toString() ?: ""
+                if (cur.length > longest.length) longest = cur
             }
+            // 有效地址需含中文且至少两个字，避免把纯数字柜号当成地址
+            if (longest.length >= 2 && longest.any { it in '\u4e00'..'\u9fff' }) foundAddress = longest
+        }
+
+        if (foundAddress.isEmpty()) {
+            // 纯柜号短信（如「凭码到5号柜取件」，没有任何中文地址）才用柜号兜底，避免地址为空
+            val lm: Matcher = lockerPattern.matcher(sms)
+            foundAddress = if (lm.find()) {
+                val raw = lm.group(1) ?: ""
+                (lm.group() ?: "").replaceFirst(raw, normalizeLockerNumber(raw))
+            } else ""
         }
 
         val lockerMatcher: Matcher = lockerPattern.matcher(sms)
@@ -121,6 +145,9 @@ class SmsParser {
         // （如「地址：幸福小区，取件」→「幸福小区」，而非「幸福小区，」）
         foundAddress = foundAddress.replace(Regex("[,，。“”\"'」』]"), "")
         foundAddress = foundAddress.replace("取件", "")
+        // 兜底：自定义规则值本身可能带柜号（如「...快递中心3号柜」），柜机号/格口已单独识别，这里剥离掉
+        val stripped = lockerTailPattern.matcher(foundAddress).replaceFirst("").trim()
+        if (stripped.length >= 2 && stripped.any { it in '\u4e00'..'\u9fff' }) foundAddress = stripped
         foundAddress = foundAddress.trim()
         foundCode = foundCode.trim()
         val success = foundAddress.isNotBlank() && foundCode.isNotBlank()
