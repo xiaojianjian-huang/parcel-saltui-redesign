@@ -199,17 +199,17 @@ object WidgetRefresher {
                     views.setViewVisibility(rowIds[i], View.VISIBLE)
                     views.setTextViewText(textIds[i], row.text)
                     if (row.isAddress) {
-                        // 地址行：隐藏方框，文本顶格（与下方方框左对齐）；字号/颜色与 2×2 地址一致
+                        // 地址行：隐藏方框，文本顶格（与下方方框左对齐）；方案B 字号 14sp
                         views.setViewVisibility(boxIds[i], View.GONE)
                         views.setTextColor(textIds[i], p.sub)
-                        views.setTextViewTextSize(textIds[i], TypedValue.COMPLEX_UNIT_SP, 12f)
+                        views.setTextViewTextSize(textIds[i], TypedValue.COMPLEX_UNIT_SP, 14f)
                         views.setOnClickPendingIntent(boxIds[i], openApp(context))
                     } else {
-                        // 取件码行：方框可见且与文字同高，点击标记完成；字号/颜色与 2×2 取件码一致
+                        // 取件码行：方框可见（13dp）与文字同高，点击标记完成；方案B 字号 19sp
                         views.setViewVisibility(boxIds[i], View.VISIBLE)
                         views.setImageViewResource(boxIds[i], R.drawable.widget_box_hollow)
                         views.setTextColor(textIds[i], p.code)
-                        views.setTextViewTextSize(textIds[i], TypedValue.COMPLEX_UNIT_SP, 16f)
+                        views.setTextViewTextSize(textIds[i], TypedValue.COMPLEX_UNIT_SP, 19f)
                         views.setOnClickPendingIntent(boxIds[i], completeIntent(context, row.item!!, 200 + i))
                     }
                 } else {

@@ -14,8 +14,8 @@ android {
         applicationId = "com.parcel.redesign"
         minSdk = 24
         targetSdk = 37
-        versionCode = 26
-        versionName = "2.22-widget-4x2-unify-address-merge"
+        versionCode = 27
+        versionName = "2.23-widget-scheme-b"
         // 仅保留中文/英文资源，剔除依赖库里的其它语言（安全的体积瘦身）
         resourceConfigurations += listOf("zh", "en")
     }
