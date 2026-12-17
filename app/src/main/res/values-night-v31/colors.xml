@@ -1,6 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <!-- Android 12+ 夜间模式：强调色跟随设备主题色的夜间色调（tonal 200，接近原 #BB86FC）。
-         其余颜色继续走 values-night/colors.xml 既有值。 -->
-    <color name="widget_accent">@android:color/system_accent1_200</color>
-</resources>

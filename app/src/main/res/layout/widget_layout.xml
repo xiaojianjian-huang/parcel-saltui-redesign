@@ -8,8 +8,8 @@
     android:background="@drawable/widget_background"
     android:clickable="true"
     android:focusable="true"
-    android:paddingHorizontal="@dimen/widget_pad_h"
-    android:paddingVertical="@dimen/widget_pad_v">
+    android:paddingHorizontal="14dp"
+    android:paddingVertical="8dp">
 
     <!-- 数量行（+ 有数据时地址/取件码）：固定在顶部；行距由 lineSpacingExtra 统一控制 -->
     <TextView
@@ -18,7 +18,7 @@
         android:layout_height="wrap_content"
         android:layout_gravity="top"
         android:ellipsize="none"
-        android:lineSpacingExtra="@dimen/widget_line_gap"
+        android:lineSpacingExtra="2dp"
         android:singleLine="false"
         android:text=""
         android:textColor="@color/widget_code"

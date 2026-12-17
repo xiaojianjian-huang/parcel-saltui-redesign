@@ -1,5 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <!-- Android 12+ / ColorOS 12+：圆角对齐系统微件圆角，消除 OPPO 桌面自动裁剪产生的白边 -->
-    <dimen name="widget_corner_radius">@android:dimen/system_app_widget_background_radius</dimen>
-</resources>

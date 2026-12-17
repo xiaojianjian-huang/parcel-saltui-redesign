@@ -25,6 +25,9 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
@@ -40,6 +43,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
@@ -403,8 +407,9 @@ fun HomeScreen(
 
             // 可滚动列表：地址卡片区域
             // 单个地址卡片：纵向布局与横向分页共用，捕获首页的局部状态
-            val addressCard: @Composable (group: com.parcel.redesign.data.ParcelData) -> Unit = { group ->
+            val addressCard: @Composable (group: com.parcel.redesign.data.ParcelData, showHeader: Boolean) -> Unit = { group, showHeader ->
                 ScreenCard(modifier = Modifier.padding(horizontal = 0.dp)) {
+                    if (showHeader) {
                     Row(
                         modifier = Modifier.fillMaxWidth()
                             .padding(horizontal = SaltTheme.dimens.padding, vertical = 12.dp),
@@ -453,6 +458,7 @@ fun HomeScreen(
                             )
                         }
                     }
+                    } // end if (showHeader)
                     val sorted = group.smsDataList.sortedBy { it.isCompleted }
                     sorted.forEachIndexed { idx, data ->
                         if (idx > 0) {
@@ -515,7 +521,7 @@ fun HomeScreen(
             }
 
             if (layoutMode == "横向布局" && groups.isNotEmpty()) {
-                // 横向布局：顶部地址标签（左右可滑动）+ HorizontalPager 按地址分页，对齐原项目「横向地址」
+                // 横向布局：顶部地址栏「+ 地址标签(可滑动/点击居中) ✓」+ HorizontalPager 按地址分页
                 val pagerState = rememberPagerState(pageCount = { groups.size })
                 val pagerScope = rememberCoroutineScope()
                 // 地址数量变化后防止当前页越界导致崩溃
@@ -523,21 +529,81 @@ fun HomeScreen(
                     if (pagerState.currentPage >= groups.size) pagerState.scrollToPage(0)
                 }
                 Column(modifier = Modifier.fillMaxSize().weight(1f)) {
+                    // 顶部横向地址栏：最左加号 + 中间地址标签 + 最右勾选
                     Row(
-                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+                        modifier = Modifier.fillMaxWidth()
                             .padding(horizontal = SaltTheme.dimens.padding, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        groups.forEachIndexed { i, g ->
-                            val selected = pagerState.currentPage == i
-                            Text(
-                                g.address,
-                                fontSize = baseText,
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                                color = if (selected) colors.highlight else colors.subText,
-                                modifier = Modifier.clip(SaltTheme.shapes.medium).clickable {
-                                    pagerScope.launch { pagerState.animateScrollToPage(i) }
-                                }.padding(horizontal = 20.dp, vertical = 10.dp)
+                        val plusLen = (baseText.value / 16f * 12f).dp
+                        val checkSize = (baseText.value / 16f * 24f).dp
+                        // 最左加号：添加取件信息
+                        Canvas(
+                            modifier = Modifier.size(checkSize + 8.dp).clip(RoundedCornerShape(50))
+                                .clickable { nav.go(Screen.Add) }
+                        ) {
+                            val cx = size.width / 2f
+                            val cy = size.height / 2f
+                            val half = plusLen.toPx() / 2f
+                            val stroke = 2.dp.toPx()
+                            drawLine(colors.highlight, Offset(cx - half, cy), Offset(cx + half, cy), strokeWidth = stroke, cap = StrokeCap.Round)
+                            drawLine(colors.highlight, Offset(cx, cy - half), Offset(cx, cy + half), strokeWidth = stroke, cap = StrokeCap.Round)
+                        }
+                        Spacer(modifier = Modifier.width(4.dp))
+                        // 中间地址标签：横向可滑动，点击切页并自动居中；仅选中项显示「·未取件数」
+                        val tabListState = rememberLazyListState()
+                        val tabWidths = remember { mutableStateMapOf<Int, Int>() }
+                        var stripWidth by remember { mutableIntStateOf(0) }
+                        LazyRow(
+                            state = tabListState,
+                            modifier = Modifier.weight(1f).onSizeChanged { stripWidth = it.width },
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            itemsIndexed(groups) { i, g ->
+                                val selected = pagerState.currentPage == i
+                                val pending = g.smsDataList.count { !it.isCompleted }
+                                Text(
+                                    text = if (selected && pending > 0) "${g.address}·$pending" else g.address,
+                                    fontSize = baseText,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                    color = if (selected) colors.highlight else colors.subText,
+                                    maxLines = 1,
+                                    modifier = Modifier
+                                        .onSizeChanged { tabWidths[i] = it.width }
+                                        .clip(SaltTheme.shapes.medium)
+                                        .clickable {
+                                            pagerScope.launch { pagerState.animateScrollToPage(i) }
+                                            // 点击后把该标签滚动到地址栏正中，防止长地址看不全
+                                            pagerScope.launch {
+                                                val itemW = tabWidths[i] ?: 0
+                                                val offset = -((stripWidth - itemW) / 2f).toInt()
+                                                tabListState.animateScrollToItem(i, offset)
+                                            }
+                                        }
+                                        .padding(horizontal = 14.dp, vertical = 10.dp)
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.width(4.dp))
+                        // 最右勾选：一键全取当前页地址的所有未取件
+                        Box(
+                            modifier = Modifier.size(checkSize + 8.dp).clip(RoundedCornerShape(50))
+                                .clickable {
+                                    val cur = groups.getOrNull(pagerState.currentPage)
+                                    val pending = cur?.smsDataList?.filter { !it.isCompleted }?.map { it.sms } ?: emptyList()
+                                    if (pending.isNotEmpty()) {
+                                        Repository.markAllCompleted(context, pending)
+                                        Toast.makeText(context, "已取 ${pending.size} 件", Toast.LENGTH_SHORT).show()
+                                        com.parcel.redesign.widget.WidgetRefresher.refreshAll(context)
+                                        onRefresh()
+                                    }
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            androidx.compose.material3.Icon(
+                                AppIcons.Check, "一键全取",
+                                tint = colors.highlight,
+                                modifier = Modifier.size(checkSize)
                             )
                         }
                     }
@@ -546,7 +612,8 @@ fun HomeScreen(
                         modifier = Modifier.fillMaxWidth().weight(1f)
                     ) { page ->
                         Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-                            addressCard(groups[page])
+                            // 横向布局：地址栏已上移到顶部，卡片内不再重复显示
+                            addressCard(groups[page], false)
                             Spacer(modifier = Modifier.height(24.dp))
                         }
                     }
@@ -562,7 +629,7 @@ fun HomeScreen(
                             Item(onClick = { nav.go(Screen.Add) }, text = "手动添加取件信息", sub = "粘贴短信，自动解析取件码与地址")
                         }
                     }
-                    groups.forEach { addressCard(it) }
+                    groups.forEach { addressCard(it, true) }
                     Spacer(modifier = Modifier.height(24.dp))
                 }
             }
