@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- 3×2 小组件（宽占 3 格）：左右结构。左列占 1/3，居中显示「N 件待取」；
      右列占 2/3，取件信息顶端对齐，上下各预留16dp留白。
-     所有文字字号/间距与 2×2 一致：数量28sp、件待取16sp、地址16sp、取件码20sp、行距3dp。
-     地址行隐藏方框、文本顶格（与方框左对齐）；取件码行显示方框（16dp，与取件码同高，可点击完成）。 -->
+     所有文字字号/间距与 2×2 一致：数量26sp、件待取14sp、地址14sp、取件码18sp、行距2dp。
+     地址行隐藏方框、文本顶格（与方框左对齐）；取件码行显示方框（14dp，与取件码同高，可点击完成）。 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/widget_container_3x2"
     android:layout_width="match_parent"
@@ -28,16 +28,16 @@
             android:layout_height="wrap_content"
             android:text=""
             android:textColor="@color/widget_accent"
-            android:textSize="28sp"
+            android:textSize="26sp"
             android:textStyle="bold" />
 
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginTop="3dp"
+            android:layout_marginTop="2dp"
             android:text="件待取"
             android:textColor="@color/widget_sub"
-            android:textSize="16sp" />
+            android:textSize="14sp" />
     </LinearLayout>
 
     <!-- 右列：占 2/3，取件信息顶端对齐；上下各预留16dp -->
@@ -46,8 +46,8 @@
         android:layout_height="match_parent"
         android:layout_weight="2"
         android:layout_marginStart="6dp"
-        android:paddingTop="16dp"
-        android:paddingBottom="16dp"
+        android:paddingTop="14dp"
+        android:paddingBottom="14dp"
         android:orientation="vertical"
         android:gravity="top">
 
@@ -55,7 +55,7 @@
         <LinearLayout android:id="@+id/row3x2_1"
             android:layout_width="match_parent" android:layout_height="wrap_content"
             android:orientation="horizontal" android:gravity="center_vertical" android:visibility="gone">
-            <ImageView android:id="@+id/dot3x2_1" android:layout_width="16dp" android:layout_height="16dp"
+            <ImageView android:id="@+id/dot3x2_1" android:layout_width="14dp" android:layout_height="14dp"
                 android:layout_marginEnd="7dp" android:src="@drawable/widget_box_hollow" android:contentDescription="标记取件完成" />
             <TextView android:id="@+id/text3x2_1" android:layout_width="0dp" android:layout_height="wrap_content"
                 android:layout_weight="1" android:singleLine="true" android:ellipsize="end" />
@@ -64,8 +64,8 @@
         <!-- 行 2 -->
         <LinearLayout android:id="@+id/row3x2_2"
             android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:layout_marginTop="3dp" android:orientation="horizontal" android:gravity="center_vertical" android:visibility="gone">
-            <ImageView android:id="@+id/dot3x2_2" android:layout_width="16dp" android:layout_height="16dp"
+            android:layout_marginTop="2dp" android:orientation="horizontal" android:gravity="center_vertical" android:visibility="gone">
+            <ImageView android:id="@+id/dot3x2_2" android:layout_width="14dp" android:layout_height="14dp"
                 android:layout_marginEnd="7dp" android:src="@drawable/widget_box_hollow" android:contentDescription="标记取件完成" />
             <TextView android:id="@+id/text3x2_2" android:layout_width="0dp" android:layout_height="wrap_content"
                 android:layout_weight="1" android:singleLine="true" android:ellipsize="end" />
@@ -74,8 +74,8 @@
         <!-- 行 3 -->
         <LinearLayout android:id="@+id/row3x2_3"
             android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:layout_marginTop="3dp" android:orientation="horizontal" android:gravity="center_vertical" android:visibility="gone">
-            <ImageView android:id="@+id/dot3x2_3" android:layout_width="16dp" android:layout_height="16dp"
+            android:layout_marginTop="2dp" android:orientation="horizontal" android:gravity="center_vertical" android:visibility="gone">
+            <ImageView android:id="@+id/dot3x2_3" android:layout_width="14dp" android:layout_height="14dp"
                 android:layout_marginEnd="7dp" android:src="@drawable/widget_box_hollow" android:contentDescription="标记取件完成" />
             <TextView android:id="@+id/text3x2_3" android:layout_width="0dp" android:layout_height="wrap_content"
                 android:layout_weight="1" android:singleLine="true" android:ellipsize="end" />
@@ -84,8 +84,8 @@
         <!-- 行 4 -->
         <LinearLayout android:id="@+id/row3x2_4"
             android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:layout_marginTop="3dp" android:orientation="horizontal" android:gravity="center_vertical" android:visibility="gone">
-            <ImageView android:id="@+id/dot3x2_4" android:layout_width="16dp" android:layout_height="16dp"
+            android:layout_marginTop="2dp" android:orientation="horizontal" android:gravity="center_vertical" android:visibility="gone">
+            <ImageView android:id="@+id/dot3x2_4" android:layout_width="14dp" android:layout_height="14dp"
                 android:layout_marginEnd="7dp" android:src="@drawable/widget_box_hollow" android:contentDescription="标记取件完成" />
             <TextView android:id="@+id/text3x2_4" android:layout_width="0dp" android:layout_height="wrap_content"
                 android:layout_weight="1" android:singleLine="true" android:ellipsize="end" />
@@ -94,8 +94,8 @@
         <!-- 行 5 -->
         <LinearLayout android:id="@+id/row3x2_5"
             android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:layout_marginTop="3dp" android:orientation="horizontal" android:gravity="center_vertical" android:visibility="gone">
-            <ImageView android:id="@+id/dot3x2_5" android:layout_width="16dp" android:layout_height="16dp"
+            android:layout_marginTop="2dp" android:orientation="horizontal" android:gravity="center_vertical" android:visibility="gone">
+            <ImageView android:id="@+id/dot3x2_5" android:layout_width="14dp" android:layout_height="14dp"
                 android:layout_marginEnd="7dp" android:src="@drawable/widget_box_hollow" android:contentDescription="标记取件完成" />
             <TextView android:id="@+id/text3x2_5" android:layout_width="0dp" android:layout_height="wrap_content"
                 android:layout_weight="1" android:singleLine="true" android:ellipsize="end" />
@@ -104,8 +104,8 @@
         <!-- 行 6 -->
         <LinearLayout android:id="@+id/row3x2_6"
             android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:layout_marginTop="3dp" android:orientation="horizontal" android:gravity="center_vertical" android:visibility="gone">
-            <ImageView android:id="@+id/dot3x2_6" android:layout_width="16dp" android:layout_height="16dp"
+            android:layout_marginTop="2dp" android:orientation="horizontal" android:gravity="center_vertical" android:visibility="gone">
+            <ImageView android:id="@+id/dot3x2_6" android:layout_width="14dp" android:layout_height="14dp"
                 android:layout_marginEnd="7dp" android:src="@drawable/widget_box_hollow" android:contentDescription="标记取件完成" />
             <TextView android:id="@+id/text3x2_6" android:layout_width="0dp" android:layout_height="wrap_content"
                 android:layout_weight="1" android:singleLine="true" android:ellipsize="end" />
