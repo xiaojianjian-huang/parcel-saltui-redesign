@@ -22,7 +22,7 @@ import com.parcel.redesign.data.Repository
 import com.parcel.redesign.data.SmsModel
 import com.parcel.redesign.util.formatCode
 
-/** 桌面小部件统一刷新器：2×2 上下结构 / 4×2 左右结构，数据源与主页同源 */
+/** 桌面小部件统一刷新器：2×2 上下结构 / 3×2 左右结构，数据源与主页同源 */
 object WidgetRefresher {
 
     const val ACTION_WIDGET_COMPLETE = "com.parcel.redesign.WIDGET_COMPLETE"
@@ -71,12 +71,12 @@ object WidgetRefresher {
         return list
     }
 
-    /** 刷新桌面上所有 2×2 与 4×2 实例 */
+    /** 刷新桌面上所有 2×2 与 3×2 实例 */
     private fun applyAll(context: Context, items: List<Item>) {
         try {
             val mgr = AppWidgetManager.getInstance(context)
             val idsSmall = mgr.getAppWidgetIds(ComponentName(context, ParcelWidget::class.java))
-            val idsWide = mgr.getAppWidgetIds(ComponentName(context, ParcelWidget4x2::class.java))
+            val idsWide = mgr.getAppWidgetIds(ComponentName(context, ParcelWidget3x2::class.java))
             idsSmall.forEach { populate(context, mgr, it, false, items) }
             idsWide.forEach { populate(context, mgr, it, true, items) }
         } catch (e: Exception) {
@@ -88,7 +88,7 @@ object WidgetRefresher {
         context: Context, mgr: AppWidgetManager, id: Int, wide: Boolean, items: List<Item>
     ) {
         try {
-            if (wide) populate4x2(context, mgr, id, items)
+            if (wide) populate3x2(context, mgr, id, items)
             else populate2x2(context, mgr, id, items)
         } catch (e: Exception) {
             Log.e("WidgetRefresher", "populate: ${e.message}")
@@ -153,27 +153,27 @@ object WidgetRefresher {
         mgr.updateAppWidget(id, views)
     }
 
-    /* ---------------- 4×2 ---------------- */
-    /** 4×2 的展示行：地址行（无方框、顶格）或取件码行（带方框、可点击） */
+    /* ---------------- 3×2 ---------------- */
+    /** 3×2 的展示行：地址行（无方框、顶格）或取件码行（带方框、可点击） */
     private data class WideRow(val isAddress: Boolean, val text: String, val item: Item?)
 
-    private fun populate4x2(context: Context, mgr: AppWidgetManager, id: Int, items: List<Item>) {
+    private fun populate3x2(context: Context, mgr: AppWidgetManager, id: Int, items: List<Item>) {
         val p = palette(context)
-        val views = RemoteViews(context.packageName, R.layout.widget_layout_4x2)
-        views.setTextViewText(R.id.parcel_num_4x2, items.size.toString())
-        views.setTextColor(R.id.parcel_num_4x2, p.accent)
+        val views = RemoteViews(context.packageName, R.layout.widget_layout_3x2)
+        views.setTextViewText(R.id.parcel_num_3x2, items.size.toString())
+        views.setTextColor(R.id.parcel_num_3x2, p.accent)
 
         val rowIds = intArrayOf(
-            R.id.row4x2_1, R.id.row4x2_2, R.id.row4x2_3,
-            R.id.row4x2_4, R.id.row4x2_5, R.id.row4x2_6
+            R.id.row3x2_1, R.id.row3x2_2, R.id.row3x2_3,
+            R.id.row3x2_4, R.id.row3x2_5, R.id.row3x2_6
         )
         val boxIds = intArrayOf(
-            R.id.dot4x2_1, R.id.dot4x2_2, R.id.dot4x2_3,
-            R.id.dot4x2_4, R.id.dot4x2_5, R.id.dot4x2_6
+            R.id.dot3x2_1, R.id.dot3x2_2, R.id.dot3x2_3,
+            R.id.dot3x2_4, R.id.dot3x2_5, R.id.dot3x2_6
         )
         val textIds = intArrayOf(
-            R.id.text4x2_1, R.id.text4x2_2, R.id.text4x2_3,
-            R.id.text4x2_4, R.id.text4x2_5, R.id.text4x2_6
+            R.id.text3x2_1, R.id.text3x2_2, R.id.text3x2_3,
+            R.id.text3x2_4, R.id.text3x2_5, R.id.text3x2_6
         )
 
         // 构建展示行：地址在上、取件码在下，相同地址只出现一次（与 2×2 一致）
@@ -188,28 +188,28 @@ object WidgetRefresher {
         }
 
         if (rows.isEmpty()) {
-            views.setViewVisibility(R.id.empty4x2, View.VISIBLE)
-            views.setTextColor(R.id.empty4x2, p.sub)
+            views.setViewVisibility(R.id.empty3x2, View.VISIBLE)
+            views.setTextColor(R.id.empty3x2, p.sub)
             rowIds.forEach { views.setViewVisibility(it, View.GONE) }
         } else {
-            views.setViewVisibility(R.id.empty4x2, View.GONE)
+            views.setViewVisibility(R.id.empty3x2, View.GONE)
             for (i in rowIds.indices) {
                 if (i < rows.size) {
                     val row = rows[i]
                     views.setViewVisibility(rowIds[i], View.VISIBLE)
                     views.setTextViewText(textIds[i], row.text)
                     if (row.isAddress) {
-                        // 地址行：隐藏方框，文本顶格（与下方方框左对齐）；字号与 2×2 一致 12sp
+                        // 地址行：隐藏方框，文本顶格（与下方方框左对齐）；字号 16sp
                         views.setViewVisibility(boxIds[i], View.GONE)
                         views.setTextColor(textIds[i], p.sub)
-                        views.setTextViewTextSize(textIds[i], TypedValue.COMPLEX_UNIT_SP, 12f)
+                        views.setTextViewTextSize(textIds[i], TypedValue.COMPLEX_UNIT_SP, 16f)
                         views.setOnClickPendingIntent(boxIds[i], openApp(context))
                     } else {
-                        // 取件码行：方框可见（16dp）与文字同高，点击标记完成；字号与 2×2 一致 16sp
+                        // 取件码行：方框可见（16dp）与文字同高，点击标记完成；字号 20sp
                         views.setViewVisibility(boxIds[i], View.VISIBLE)
                         views.setImageViewResource(boxIds[i], R.drawable.widget_box_hollow)
                         views.setTextColor(textIds[i], p.code)
-                        views.setTextViewTextSize(textIds[i], TypedValue.COMPLEX_UNIT_SP, 16f)
+                        views.setTextViewTextSize(textIds[i], TypedValue.COMPLEX_UNIT_SP, 20f)
                         views.setOnClickPendingIntent(boxIds[i], completeIntent(context, row.item!!, 200 + i))
                     }
                 } else {
@@ -217,7 +217,7 @@ object WidgetRefresher {
                 }
             }
         }
-        views.setOnClickPendingIntent(R.id.widget_container_4x2, openApp(context))
+        views.setOnClickPendingIntent(R.id.widget_container_3x2, openApp(context))
         mgr.updateAppWidget(id, views)
     }
 
@@ -235,7 +235,7 @@ object WidgetRefresher {
         PendingIntent.getActivity(context, 100, Intent(context, MainActivity::class.java), flags())
 
     private fun completeIntent(context: Context, item: Item, requestCode: Int): PendingIntent {
-        val intent = Intent(context, ParcelWidget4x2::class.java).apply {
+        val intent = Intent(context, ParcelWidget3x2::class.java).apply {
             action = ACTION_WIDGET_COMPLETE
             putExtra(EXTRA_SMS_ID, item.smsId)
             putExtra(EXTRA_SMS_TS, item.ts)
