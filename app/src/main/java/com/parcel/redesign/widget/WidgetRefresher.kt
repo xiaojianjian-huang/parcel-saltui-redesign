@@ -110,34 +110,33 @@ object WidgetRefresher {
         val p = palette(context)
 
         val views = RemoteViews(context.packageName, R.layout.widget_layout)
+        views.setViewVisibility(R.id.widget_content_all, View.VISIBLE)
+
+        val dm = context.resources.displayMetrics
+        val numPx = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 24f * scale, dm).toInt()
+        val unitPx = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 12f, dm).toInt()
+        val addrPx = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 12f, dm).toInt()
+        val codePx = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 16f * scale, dm).toInt()
+
+        val span = SpannableStringBuilder()
+        fun appendStyled(text: String, color: Int, sizePx: Int) {
+            val start = span.length
+            span.append(text)
+            span.setSpan(ForegroundColorSpan(color), start, span.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            span.setSpan(AbsoluteSizeSpan(sizePx), start, span.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+
+        // 数量行始终保留（空态时为「0 件待取」）
+        appendStyled(items.size.toString(), p.accent, numPx)
+        appendStyled(" 件待取", p.sub, unitPx)
 
         if (items.isEmpty()) {
-            views.setViewVisibility(R.id.widget_content_all, View.GONE)
+            // 空态：数量行保留，提示语在剩余空间居中
             views.setViewVisibility(R.id.empty_2x2, View.VISIBLE)
             views.setTextColor(R.id.empty_2x2, p.sub)
         } else {
-            views.setViewVisibility(R.id.widget_content_all, View.VISIBLE)
             views.setViewVisibility(R.id.empty_2x2, View.GONE)
-
-            val dm = context.resources.displayMetrics
-            val numPx = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 24f * scale, dm).toInt()
-            val unitPx = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 12f, dm).toInt()
-            val addrPx = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 12f, dm).toInt()
-            val codePx = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 16f * scale, dm).toInt()
-
-            val span = SpannableStringBuilder()
-            fun appendStyled(text: String, color: Int, sizePx: Int, bold: Boolean = false) {
-                val start = span.length
-                span.append(text)
-                span.setSpan(ForegroundColorSpan(color), start, span.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                span.setSpan(AbsoluteSizeSpan(sizePx), start, span.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            }
-
-            // 第一行：数字 + 件待取
-            appendStyled(items.size.toString(), p.accent, numPx)
-            appendStyled(" 件待取", p.sub, unitPx)
-
-            // 地址与取件码：一个地址在其取件码上方，段内换行间距由 lineSpacingExtra 统一控制
+            // 地址与取件码：相同地址只显示一次，段内换行间距由 lineSpacingExtra 统一控制
             var lastAddress: String? = null
             items.forEach { item ->
                 if (item.address != lastAddress) {
@@ -148,41 +147,71 @@ object WidgetRefresher {
                 span.append("\n")
                 appendStyled(formatCode(item.code), p.code, codePx)
             }
-            views.setTextViewText(R.id.widget_content_all, span)
         }
+        views.setTextViewText(R.id.widget_content_all, span)
         views.setOnClickPendingIntent(R.id.widget_container, openApp(context))
         mgr.updateAppWidget(id, views)
     }
 
     /* ---------------- 4×2 ---------------- */
+    /** 4×2 的展示行：地址行（无方框、顶格）或取件码行（带方框、可点击） */
+    private data class WideRow(val isAddress: Boolean, val text: String, val item: Item?)
+
     private fun populate4x2(context: Context, mgr: AppWidgetManager, id: Int, items: List<Item>) {
         val p = palette(context)
         val views = RemoteViews(context.packageName, R.layout.widget_layout_4x2)
         views.setTextViewText(R.id.parcel_num_4x2, items.size.toString())
         views.setTextColor(R.id.parcel_num_4x2, p.accent)
 
-        val rowIds = intArrayOf(R.id.row4x2_1, R.id.row4x2_2, R.id.row4x2_3, R.id.row4x2_4)
-        val boxIds = intArrayOf(R.id.dot4x2_1, R.id.dot4x2_2, R.id.dot4x2_3, R.id.dot4x2_4)
-        val codeIds = intArrayOf(R.id.code4x2_1, R.id.code4x2_2, R.id.code4x2_3, R.id.code4x2_4)
-        val addrIds = intArrayOf(R.id.addr4x2_1, R.id.addr4x2_2, R.id.addr4x2_3, R.id.addr4x2_4)
+        val rowIds = intArrayOf(
+            R.id.row4x2_1, R.id.row4x2_2, R.id.row4x2_3,
+            R.id.row4x2_4, R.id.row4x2_5, R.id.row4x2_6
+        )
+        val boxIds = intArrayOf(
+            R.id.dot4x2_1, R.id.dot4x2_2, R.id.dot4x2_3,
+            R.id.dot4x2_4, R.id.dot4x2_5, R.id.dot4x2_6
+        )
+        val textIds = intArrayOf(
+            R.id.text4x2_1, R.id.text4x2_2, R.id.text4x2_3,
+            R.id.text4x2_4, R.id.text4x2_5, R.id.text4x2_6
+        )
 
-        if (items.isEmpty()) {
+        // 构建展示行：地址在上、取件码在下，相同地址只出现一次（与 2×2 一致）
+        val rows = mutableListOf<WideRow>()
+        var lastAddress: String? = null
+        items.forEach { item ->
+            if (item.address != lastAddress) {
+                rows.add(WideRow(true, item.address, null))
+                lastAddress = item.address
+            }
+            rows.add(WideRow(false, formatCode(item.code), item))
+        }
+
+        if (rows.isEmpty()) {
             views.setViewVisibility(R.id.empty4x2, View.VISIBLE)
             views.setTextColor(R.id.empty4x2, p.sub)
             rowIds.forEach { views.setViewVisibility(it, View.GONE) }
         } else {
             views.setViewVisibility(R.id.empty4x2, View.GONE)
             for (i in rowIds.indices) {
-                if (i < items.size) {
-                    val item = items[i]
+                if (i < rows.size) {
+                    val row = rows[i]
                     views.setViewVisibility(rowIds[i], View.VISIBLE)
-                    views.setTextViewText(addrIds[i], item.address)
-                    views.setTextViewText(codeIds[i], formatCode(item.code))
-                    views.setTextColor(addrIds[i], p.sub)
-                    views.setTextColor(codeIds[i], p.code)
-                    // 方形勾选框：空心，点击标记完成（广播携带 id/ts）后刷新移除该项
-                    views.setImageViewResource(boxIds[i], R.drawable.widget_box_hollow)
-                    views.setOnClickPendingIntent(boxIds[i], completeIntent(context, item, 200 + i))
+                    views.setTextViewText(textIds[i], row.text)
+                    if (row.isAddress) {
+                        // 地址行：隐藏方框，文本顶格（与下方方框左对齐）；字号/颜色与 2×2 地址一致
+                        views.setViewVisibility(boxIds[i], View.GONE)
+                        views.setTextColor(textIds[i], p.sub)
+                        views.setTextViewTextSize(textIds[i], TypedValue.COMPLEX_UNIT_SP, 12f)
+                        views.setOnClickPendingIntent(boxIds[i], openApp(context))
+                    } else {
+                        // 取件码行：方框可见且与文字同高，点击标记完成；字号/颜色与 2×2 取件码一致
+                        views.setViewVisibility(boxIds[i], View.VISIBLE)
+                        views.setImageViewResource(boxIds[i], R.drawable.widget_box_hollow)
+                        views.setTextColor(textIds[i], p.code)
+                        views.setTextViewTextSize(textIds[i], TypedValue.COMPLEX_UNIT_SP, 16f)
+                        views.setOnClickPendingIntent(boxIds[i], completeIntent(context, row.item!!, 200 + i))
+                    }
                 } else {
                     views.setViewVisibility(rowIds[i], View.GONE)
                 }

@@ -14,8 +14,8 @@ android {
         applicationId = "com.parcel.redesign"
         minSdk = 24
         targetSdk = 37
-        versionCode = 25
-        versionName = "2.21-widget-spacing-square-icon-sync"
+        versionCode = 26
+        versionName = "2.22-widget-4x2-unify-address-merge"
         // 仅保留中文/英文资源，剔除依赖库里的其它语言（安全的体积瘦身）
         resourceConfigurations += listOf("zh", "en")
     }

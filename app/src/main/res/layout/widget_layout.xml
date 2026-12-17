@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- 2×2 小组件：所有内容（数字/件待取/地址/取件码）统一在一个 TextView 中渲染，
-     行间距由 lineSpacingExtra 严格控制一致；空态时居中显示「暂无待取快递」 -->
+     行间距由 lineSpacingExtra 严格控制一致。空态时数量行保留，提示语在剩余空间居中 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/widget_container"
     android:layout_width="match_parent"
@@ -12,6 +12,7 @@
     android:paddingHorizontal="14dp"
     android:paddingVertical="8dp">
 
+    <!-- 数字 + 件待取（+ 有数据时的地址/取件码）：统一渲染，行距严格一致；空态时仅保留数量行 -->
     <TextView
         android:id="@+id/widget_content_all"
         android:layout_width="match_parent"
@@ -23,10 +24,12 @@
         android:textColor="@color/widget_code"
         android:textSize="16sp" />
 
+    <!-- 空态提示：在数量行下方的剩余空间居中 -->
     <TextView
         android:id="@+id/empty_2x2"
         android:layout_width="match_parent"
-        android:layout_height="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
         android:gravity="center"
         android:text="暂无待取快递"
         android:textColor="@color/widget_sub"
