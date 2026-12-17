@@ -46,7 +46,8 @@ fun AddressEditField(
 ) {
     val anchor = rememberPopupMenuAnchor()
     var expanded by remember { mutableStateOf(false) }
-    Column(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+    // 竖向边距对齐 SaltUI 卡片内 Item 标准（subPadding=12dp），避免贴卡片上下边
+    Column(modifier = Modifier.fillMaxWidth().padding(vertical = SaltTheme.dimens.subPadding)) {
         Text(
             "取件地址",
             style = SaltTheme.textStyles.sub,

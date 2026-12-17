@@ -732,6 +732,8 @@ fun SettingsScreen(
     var livePeriod by remember {
         mutableStateOf(com.parcel.redesign.util.LiveUpdateManager.getPeriod(context))
     }
+    // 自定义时段选择弹窗开关
+    var showTimePicker by remember { mutableStateOf(false) }
 
     Box(modifier = Modifier.fillMaxSize()) {
         Column(modifier = Modifier.fillMaxSize().statusBarsPadding()) {
@@ -848,7 +850,10 @@ fun SettingsScreen(
                     }
                 }
                 if (liveMode == com.parcel.redesign.util.LiveUpdateManager.MODE_DAILY) {
-                    ItemDropdown(text = "显示时段", value = livePeriod, sub = "每日定时显示的时段") {
+                    // 自定义时段在下拉里显示为「自定义 HH:mm-HH:mm」，预设项保持原样
+                    val liveValueLabel = if (com.parcel.redesign.util.LiveUpdateManager.isCustomPeriod(livePeriod))
+                        "自定义 $livePeriod" else livePeriod
+                    ItemDropdown(text = "显示时段", value = liveValueLabel, sub = "每日定时显示的时段，可选自定义") {
                         com.parcel.redesign.util.LiveUpdateManager.PERIOD_OPTIONS.forEach { opt ->
                             PopupMenuItem(
                                 onClick = {
@@ -861,6 +866,14 @@ fun SettingsScreen(
                                 text = opt
                             )
                         }
+                        PopupMenuItem(
+                            onClick = {
+                                state.dismiss()
+                                showTimePicker = true
+                            },
+                            selected = com.parcel.redesign.util.LiveUpdateManager.isCustomPeriod(livePeriod),
+                            text = "自定义…"
+                        )
                     }
                 }
             }
@@ -872,6 +885,21 @@ fun SettingsScreen(
                 Item(onClick = { openUrl(context, "https://github.com/shareven/parcel") }, text = "开源地址", sub = "github.com/shareven/parcel")
             }
             Spacer(modifier = Modifier.height(24.dp))
+            }
+
+            // 自定义显示时段选择弹窗
+            if (showTimePicker) {
+                com.parcel.redesign.ui.TimeRangePicker(
+                    initialPeriod = if (com.parcel.redesign.util.LiveUpdateManager.isCustomPeriod(livePeriod))
+                        livePeriod else "08:30-18:00",
+                    onDismiss = { showTimePicker = false },
+                    onConfirm = { period ->
+                        livePeriod = period
+                        com.parcel.redesign.util.LiveUpdateManager.savePeriod(context, period)
+                        com.parcel.redesign.util.LiveUpdateManager.scheduleCancel(context)
+                        showTimePicker = false
+                    }
+                )
             }
         }
     }
@@ -928,7 +956,9 @@ fun TintedItemEdit(
 @OptIn(UnstableSaltUiApi::class)
 @Composable
 fun LabeledEdit(label: String, text: String, onChange: (String) -> Unit, hint: String = "") {
-    Column(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+    // 竖向边距对齐 SaltUI 卡片内 Item 标准（innerPaddingValues.vertical = subPadding = 12dp），
+    // 避免首项 label 贴卡片上边、末项输入框贴卡片下边
+    Column(modifier = Modifier.fillMaxWidth().padding(vertical = SaltTheme.dimens.subPadding)) {
         Text(
             label,
             style = SaltTheme.textStyles.sub,
@@ -1433,12 +1463,12 @@ fun AboutScreen(nav: NavController, context: Context) {
         Column(modifier = Modifier.fillMaxWidth().padding(horizontal = SaltTheme.dimens.padding * 2)) {
             Text(
                 "一款本地取件码工具。读取取件短信、自动解析并按地址聚合，结果可编辑；支持自定义规则、第三方通知取件码、桌面小组件与电商取件码直达。",
-                fontSize = 15.sp, color = colors.text, lineHeight = 24.sp
+                fontSize = 14.sp, color = colors.text.copy(alpha = 0.75f), lineHeight = 24.sp
             )
             Spacer(modifier = Modifier.height(16.dp))
             Text(
                 "界面以 SaltUI 设计语言重构，主题跟随系统，支持长辈模式。全部数据仅在本机处理，免费、开源、无广告、不联网，不收集任何个人信息。",
-                fontSize = 15.sp, color = colors.text, lineHeight = 24.sp
+                fontSize = 14.sp, color = colors.text.copy(alpha = 0.75f), lineHeight = 24.sp
             )
             Spacer(modifier = Modifier.height(16.dp))
             Text("原项目", fontSize = 13.sp, color = colors.subText)

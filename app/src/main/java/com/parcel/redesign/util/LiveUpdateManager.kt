@@ -137,36 +137,63 @@ object LiveUpdateManager {
         }
     }
 
-    /** 当前时间是否落在设定时段内 */
+    /** 当前时间是否落在设定时段内（分钟级，支持自定义 HH:mm-HH:mm） */
     private fun isWithinPeriod(context: Context): Boolean {
         val period = getPeriod(context)
         if (period == PERIOD_ALL_DAY) return true
-        val (startH, endH) = parsePeriod(period) ?: return true
+        val (s, e) = parsePeriodMinutes(period) ?: return true
         val cal = java.util.Calendar.getInstance()
         val nowMin = cal.get(java.util.Calendar.HOUR_OF_DAY) * 60 + cal.get(java.util.Calendar.MINUTE)
-        val s = startH * 60
-        val e = endH * 60
         return if (s <= e) nowMin in s until e else nowMin >= s || nowMin < e
     }
 
-    /** 当前时段的结束时刻（毫秒） */
+    /** 当前时段的结束时刻（毫秒），精确到分钟 */
     private fun periodEndMillis(context: Context): Long {
         val period = getPeriod(context)
-        val endH = if (period == PERIOD_ALL_DAY) 24 else (parsePeriod(period)?.second ?: 24)
+        // 全天：次日 00:00 结束
+        if (period == PERIOD_ALL_DAY) {
+            val cal = java.util.Calendar.getInstance()
+            cal.set(java.util.Calendar.HOUR_OF_DAY, 0)
+            cal.set(java.util.Calendar.MINUTE, 0)
+            cal.set(java.util.Calendar.SECOND, 0)
+            cal.add(java.util.Calendar.DAY_OF_MONTH, 1)
+            return cal.timeInMillis
+        }
+        val endMin = parsePeriodMinutes(period)?.second ?: return System.currentTimeMillis() + 60_000L
         val cal = java.util.Calendar.getInstance()
-        cal.set(java.util.Calendar.HOUR_OF_DAY, if (endH == 24) 0 else endH)
-        cal.set(java.util.Calendar.MINUTE, 0)
+        cal.set(java.util.Calendar.HOUR_OF_DAY, endMin / 60)
+        cal.set(java.util.Calendar.MINUTE, endMin % 60)
         cal.set(java.util.Calendar.SECOND, 0)
-        if (endH == 24) cal.add(java.util.Calendar.DAY_OF_MONTH, 1)
-        // 跨天时段（如 22:00-08:00）且当前已过午夜：结束时刻取今天 endH
-        if (endH != 24 && cal.timeInMillis < System.currentTimeMillis()) cal.add(java.util.Calendar.DAY_OF_MONTH, 1)
+        // 结束时刻已过（含跨天时段当前已过午夜）：顺延到次日
+        if (cal.timeInMillis <= System.currentTimeMillis()) cal.add(java.util.Calendar.DAY_OF_MONTH, 1)
         return cal.timeInMillis
     }
 
-    private fun parsePeriod(period: String): Pair<Int, Int>? {
-        val m = Regex("(\\d{1,2}):\\d{2}-(\\d{1,2}):\\d{2}").matchEntire(period) ?: return null
-        return m.groupValues[1].toInt() to m.groupValues[2].toInt()
+    /** 解析时段为「当天分钟数」对，如 08:30-18:00 → (510, 1080) */
+    private fun parsePeriodMinutes(period: String): Pair<Int, Int>? {
+        val m = Regex("^(\\d{1,2}):(\\d{2})-(\\d{1,2}):(\\d{2})$").matchEntire(period) ?: return null
+        val sh = m.groupValues[1].toInt(); val sm = m.groupValues[2].toInt()
+        val eh = m.groupValues[3].toInt(); val em = m.groupValues[4].toInt()
+        if (sh !in 0..23 || sm !in 0..59 || eh !in 0..23 || em !in 0..59) return null
+        return (sh * 60 + sm) to (eh * 60 + em)
     }
+
+    /** 解析时段为 (起始小时, 起始分钟, 结束小时, 结束分钟)，供 UI 回填选择器；解析失败返回 null */
+    fun parsePeriodParts(period: String): IntArray? {
+        val m = Regex("^(\\d{1,2}):(\\d{2})-(\\d{1,2}):(\\d{2})$").matchEntire(period) ?: return null
+        return intArrayOf(
+            m.groupValues[1].toInt(), m.groupValues[2].toInt(),
+            m.groupValues[3].toInt(), m.groupValues[4].toInt()
+        )
+    }
+
+    /** 由时/分组装时段字符串 HH:mm-HH:mm */
+    fun formatPeriod(sh: Int, sm: Int, eh: Int, em: Int): String =
+        "%02d:%02d-%02d:%02d".format(sh, sm, eh, em)
+
+    /** 判断一个时段字符串是否为自定义（不在预设列表且非全天） */
+    fun isCustomPeriod(period: String): Boolean =
+        period != PERIOD_ALL_DAY && period !in PERIOD_OPTIONS
 
     fun cancel(context: Context) {
         try {
