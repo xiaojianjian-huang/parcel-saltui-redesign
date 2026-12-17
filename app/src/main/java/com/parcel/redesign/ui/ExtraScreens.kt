@@ -56,6 +56,7 @@ fun AddressEditField(
         // 输入框与 LabeledEdit 的 TintedItemEdit 完全同构：带背景色差把输入区框出来，
         // 内容起点与其它字段左右对齐；下拉箭头叠加在右侧并让出 40.dp 空间。
         Box(modifier = Modifier.fillMaxWidth()
+            .padding(horizontal = SaltTheme.dimens.padding)
             .clip(SaltTheme.shapes.medium)
             .background(SaltTheme.colors.subBackground)
             .border(Dp.Hairline, SaltTheme.colors.stroke, SaltTheme.shapes.medium)) {
@@ -76,7 +77,7 @@ fun AddressEditField(
                     Icons.Default.ArrowDropDown,
                     contentDescription = "选择已有地址",
                     tint = SaltTheme.colors.subText,
-                    modifier = Modifier.size(18.dp)
+                    modifier = Modifier.size(22.dp)
                 )
             }
         }

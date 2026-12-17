@@ -180,6 +180,7 @@ fun NotificationScreen(nav: NavController, context: Context) {
 @Composable
 private fun SaltInputLine(value: String, onChange: (String) -> Unit, hint: String) {
     Box(modifier = Modifier.fillMaxWidth()
+        .padding(horizontal = SaltTheme.dimens.padding)
         .clip(SaltTheme.shapes.medium)
         .background(SaltTheme.colors.subBackground)
         .border(Dp.Hairline, SaltTheme.colors.stroke, SaltTheme.shapes.medium)) {

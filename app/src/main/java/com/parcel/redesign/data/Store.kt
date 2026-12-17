@@ -197,6 +197,10 @@ object Store {
         val raw = getStr(ctx, "rule_meta", "{}")
         val o = try { JSONObject(raw) } catch (e: Exception) { JSONObject() }
         val main = ctx.getSharedPreferences(LegacyData.PREFS_MAIN, Context.MODE_PRIVATE)
+        // 注意：JSONObject.keys() 返回底层 HashMap 的 fail-fast 迭代器，不能在遍历中 remove，
+        // 否则一条短信对应多条规则元信息时会抛 ConcurrentModificationException 导致编辑保存闪退。
+        // 先收集待删 key，遍历结束后统一删除。
+        val keysToRemove = mutableListOf<String>()
         for (k in o.keys()) {
             val m = o.optJSONObject(k) ?: continue
             if (m.optString("sms") != targetSms) continue
@@ -209,8 +213,9 @@ object Store {
                 val ms = (main.getStringSet(type, emptySet()) ?: emptySet()).toMutableSet()
                 if (ms.remove(value)) main.edit().putStringSet(type, ms).apply()
             }
-            o.remove(k)
+            keysToRemove.add(k)
         }
+        keysToRemove.forEach { o.remove(it) }
         saveStr(ctx, "rule_meta", o.toString())
     }
 

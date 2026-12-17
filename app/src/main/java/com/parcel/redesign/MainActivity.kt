@@ -910,6 +910,7 @@ fun TintedItemEdit(
     Box(
         modifier = modifier
             .fillMaxWidth()
+            .padding(horizontal = SaltTheme.dimens.padding)
             .clip(SaltTheme.shapes.medium)
             .background(SaltTheme.colors.subBackground)
             .border(Dp.Hairline, SaltTheme.colors.stroke, SaltTheme.shapes.medium)
@@ -1427,8 +1428,9 @@ fun AboutScreen(nav: NavController, context: Context) {
                 modifier = Modifier.padding(top = 6.dp)
             )
         }
-        // 正文：更大字号 + 舒适行距，排版大方易读
-        Column(modifier = Modifier.fillMaxWidth().padding(horizontal = SaltTheme.dimens.padding)) {
+        // 正文：字号 + 舒适行距。左右边距 = 卡片距屏幕 16dp + 卡片内文字距边 16dp = 两个 padding 累加，
+        // 与其它页面 ScreenCard 内的输入框/文字左边缘对齐（屏幕边缘 → 32dp）。
+        Column(modifier = Modifier.fillMaxWidth().padding(horizontal = SaltTheme.dimens.padding * 2)) {
             Text(
                 "一款本地取件码工具。读取取件短信、自动解析并按地址聚合，结果可编辑；支持自定义规则、第三方通知取件码、桌面小组件与电商取件码直达。",
                 fontSize = 15.sp, color = colors.text, lineHeight = 24.sp
