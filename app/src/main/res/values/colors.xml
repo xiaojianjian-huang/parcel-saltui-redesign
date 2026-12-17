@@ -12,4 +12,7 @@
     <color name="widget_accent">#FF6200EE</color>
     <color name="widget_sub">#FF666666</color>
     <color name="widget_code">#FF000000</color>
+    <!-- 4×2 小组件圆圈：实心待取 / 空心已完成 -->
+    <color name="widget_dot_filled">#FF6200EE</color>
+    <color name="widget_dot_hollow">#FFB388FF</color>
 </resources>

@@ -14,8 +14,8 @@ android {
         applicationId = "com.parcel.redesign"
         minSdk = 24
         targetSdk = 37
-        versionCode = 23
-        versionName = "2.19-no-r8-fix"
+        versionCode = 24
+        versionName = "2.20-widget-refresh-4x2"
         // 仅保留中文/英文资源，剔除依赖库里的其它语言（安全的体积瘦身）
         resourceConfigurations += listOf("zh", "en")
     }

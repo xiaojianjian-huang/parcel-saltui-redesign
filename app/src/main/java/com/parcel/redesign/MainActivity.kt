@@ -132,6 +132,12 @@ fun ParcelApp(context: Context, goAddState: MutableState<Boolean> = mutableState
     var ruleEditType by remember { mutableStateOf("") }
     var ruleEditValue by remember { mutableStateOf("") }
 
+    // 主页数据每次加载完成（含冷启动首次、筛选切换、权限授予、增删改、回前台）都主动同步桌面小组件。
+    // 这是修复「小组件刷新不及时」的核心：widget 数据源与主页同源，直接复用已加载结果，避免重复读短信。
+    LaunchedEffect(result) {
+        com.parcel.redesign.widget.WidgetRefresher.refreshFromResult(context, result)
+    }
+
     // 数据变化时同步 Live Update（岛）：有待取件则显示，否则取消
     LaunchedEffect(result) {
         try {

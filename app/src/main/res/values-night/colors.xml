@@ -5,4 +5,6 @@
     <color name="widget_accent">#FFBB86FC</color>
     <color name="widget_sub">#FF9E9E9E</color>
     <color name="widget_code">#FFF2F2F7</color>
+    <color name="widget_dot_filled">#FFBB86FC</color>
+    <color name="widget_dot_hollow">#FF9E9E9E</color>
 </resources>

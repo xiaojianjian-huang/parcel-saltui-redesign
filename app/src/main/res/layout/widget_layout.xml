@@ -40,11 +40,21 @@
         android:id="@+id/widget_codes_all"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="4dp"
+        android:layout_marginTop="1dp"
         android:ellipsize="none"
         android:lineSpacingExtra="3dp"
         android:singleLine="false"
         android:text=""
         android:textColor="@color/widget_code"
         android:textSize="16sp" />
+
+    <TextView
+        android:id="@+id/empty_2x2"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
+        android:text="暂无待取快递"
+        android:textColor="@color/widget_sub"
+        android:textSize="13sp"
+        android:visibility="gone" />
 </LinearLayout>

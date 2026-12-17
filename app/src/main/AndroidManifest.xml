@@ -86,9 +86,13 @@
             </intent-filter>
         </service>
 
-        <receiver android:name=".widget.ParcelWidget" android:exported="true" android:label="取件码">
+        <receiver android:name=".widget.ParcelWidget" android:exported="true" android:label="取件码 · 2×2">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/parcel_widget_info" />
+        </receiver>
+        <receiver android:name=".widget.ParcelWidget4x2" android:exported="true" android:label="取件码 · 4×2">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/parcel_widget_4x2_info" />
         </receiver>
     </application>
 
