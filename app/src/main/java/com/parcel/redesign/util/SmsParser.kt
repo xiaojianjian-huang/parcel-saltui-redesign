@@ -25,7 +25,7 @@ class SmsParser {
     // 内置地址规则：用 \p{L}\p{N} 覆盖中文（\w 在 JVM 下不匹配中文，导致中文地址识别不到、只能回退到「N号柜」）。
     // 并把「N号柜 / 快递柜 / 智能柜」等柜号词作为终止锚点，避免柜号被吞进地址。
     private val addressPattern: Pattern =
-        Pattern.compile("""(?i)(地址|收货地址|送货地址|位于|放至|已到达|到达|已到|送达|到|已放入|已存放至|已存放|放入|在(?!\d))[\s\S]*?([\p{L}\p{N}\s\-]+?)(?:[0-9]+|[零〇一二两三四五六七八九十百]+)?号?(?:快递柜|丰巢柜|蜂巢柜|熊猫柜|兔喜快递柜|智能柜|柜|门牌|驿站|快递点|门面|存放|领取|放置|存入|,|，|。|$|[“”"'」』])""")
+        Pattern.compile("""(?i)(地址|收货地址|送货地址|位于|放至|已到达|到达|已到|送达|到|已放入|已存放至|已存放|放入|在(?!\d))[\s\S]*?([\p{L}\p{N}\s\-]+?)(?:[0-9]+|[零〇一二两三四五六七八九十百]+)?号?(?:快递柜|丰巢柜|蜂巢柜|熊猫柜|兔喜快递柜|智能柜|柜|门牌|驿站|快递点|门面|存放|领取|放置|存入|取件|取您的|取你的|取快递|取包裹|自取|取货|取|,|，|。|$|[“”"'」』])""")
     // 显式「地址：xxx」标签：置信度最高的地址来源，命中即优先采用（如菜鸟驿站短信末尾的「地址：南社大街…」）
     private val explicitAddressPattern: Pattern =
         Pattern.compile("""(?:详细地址|收货地址|收件地址|取件地址|投递地址|地址)\s*[:：为]?\s*([\p{L}\p{N}\s\-]+?)(?:[，,。;；]|$|[“”"'」』]|取)""")
@@ -145,6 +145,8 @@ class SmsParser {
         // （如「地址：幸福小区，取件」→「幸福小区」，而非「幸福小区，」）
         foundAddress = foundAddress.replace(Regex("[,，。“”\"'」』]"), "")
         foundAddress = foundAddress.replace("取件", "")
+        // 去掉地址开头误并入的「凭码/取件码 + 码 + 到」前缀（如「凭码9012到东山村口超市」→「东山村口超市」）
+        foundAddress = foundAddress.replaceFirst(Regex("^(?:凭取件码|凭码|取件码|提货码|取货码|凭)[A-Za-z0-9\\-*—]*到"), "")
         // 兜底：自定义规则值本身可能带柜号（如「...快递中心3号柜」），柜机号/格口已单独识别，这里剥离掉
         val stripped = lockerTailPattern.matcher(foundAddress).replaceFirst("").trim()
         if (stripped.length >= 2 && stripped.any { it in '\u4e00'..'\u9fff' }) foundAddress = stripped

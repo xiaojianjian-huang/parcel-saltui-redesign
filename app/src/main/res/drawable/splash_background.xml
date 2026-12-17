@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 启动遮罩（低版本 Android 12 以下）：纯色背景 + 居中纸箱 logo。
+     背景色 @color/splash_bg 在 values / values-night 分别定义，自动跟随系统深浅。 -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:drawable="@color/splash_bg" />
+    <item
+        android:gravity="center"
+        android:drawable="@drawable/ic_launcher_foreground_hara" />
+</layer-list>

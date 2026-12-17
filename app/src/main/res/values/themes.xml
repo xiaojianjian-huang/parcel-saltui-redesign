@@ -1,7 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources xmlns:tools="http://schemas.android.com/tools">
+    <!-- 浅色主题：启动遮罩背景为白色，状态栏深色图标 -->
     <style name="Theme.Parcel" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:windowLightStatusBar" tools:targetApi="m">true</item>
-        <item name="android:windowBackground">@android:color/white</item>
+        <!-- Android 12 以下：windowBackground 作启动遮罩（纯色 + 居中 logo，跟随系统深浅） -->
+        <item name="android:windowBackground">@drawable/splash_background</item>
+        <!-- Android 12+：官方 SplashScreen，系统级绘制，零额外启动耗时 -->
+        <item name="android:windowSplashScreenBackground" tools:targetApi="s">@color/splash_bg</item>
+        <item name="android:windowSplashScreenAnimatedIcon" tools:targetApi="s">@mipmap/ic_launcher</item>
     </style>
 </resources>

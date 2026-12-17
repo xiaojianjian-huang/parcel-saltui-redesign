@@ -2,6 +2,8 @@
 <resources>
     <color name="white">#FFFFFFFF</color>
     <color name="black">#FF1E1715</color>
+    <!-- 启动遮罩背景（浅色）：跟随系统，深色模式见 values-night/colors.xml -->
+    <color name="splash_bg">#FFFFFFFF</color>
     <color name="color999">#FF8A8A8E</color>
     <color name="purple_500">#FF0470E6</color>
     <!-- 启动图标：原研哉 · 原生牛皮纸箱（白色底，取自 pickupcode 默认图标） -->
