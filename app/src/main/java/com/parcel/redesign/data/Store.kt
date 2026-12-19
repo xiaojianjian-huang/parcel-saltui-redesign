@@ -291,6 +291,26 @@ object Store {
 
     fun clearLogs(ctx: Context) = saveStr(ctx, "logs", "[]")
 
+    /** 导出为可分享的纯文本（含版本/时间/机型，便于用户发给开发者定位问题） */
+    fun exportLogsText(ctx: Context): String {
+        val sb = StringBuilder()
+        val version = try {
+            val p = ctx.packageManager.getPackageInfo(ctx.packageName, 0)
+            "${p.versionName} (${p.versionCode})"
+        } catch (_: Exception) { "?" }
+        sb.appendLine("=== Parcel 运行日志 ===")
+        sb.appendLine("版本: $version")
+        sb.appendLine("机型: ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}")
+        sb.appendLine("Android: ${android.os.Build.VERSION.RELEASE} (API ${android.os.Build.VERSION.SDK_INT})")
+        val fmt = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", java.util.Locale.getDefault())
+        sb.appendLine("导出时间: ${fmt.format(java.util.Date())}")
+        sb.appendLine("------------------------")
+        getLogs(ctx).forEach { (t, text) ->
+            sb.appendLine("${fmt.format(java.util.Date(t))}  $text")
+        }
+        return sb.toString()
+    }
+
     // ---------- 手动编辑覆盖（按短信 id 存解析结果，编辑后优先使用） ----------
     fun getEdits(ctx: Context): Map<String, ParseEdit> {
         val raw = getStr(ctx, "parse_edits", "{}")

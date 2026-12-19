@@ -97,6 +97,10 @@ object LegacyData {
         return if (list.isEmpty() && defaultFirst != null) listOf(defaultFirst) else list
     }
 
+    /** 把输入框文本按中英文逗号/顿号/分号拆成多个标题（兼容旧的单值数据） */
+    fun splitTitles(text: String): List<String> =
+        text.split(Regex("[,，、;；]")).map { it.trim() }.filter { it.isNotBlank() }
+
     // ---------- 系统短信通知监听 ----------
     fun getSystemSmsNotifySwitch(ctx: Context) = main(ctx).getBoolean("listen_system_sms_notify", true)
     fun setSystemSmsNotifySwitch(ctx: Context, v: Boolean) = main(ctx).edit().putBoolean("listen_system_sms_notify", v).apply()

@@ -80,17 +80,21 @@ class ParcelNotificationListenerService : NotificationListenerService() {
             val text = extractNotificationText(extras)
             when (pkg) {
                 ThirdPartyDefaults.PDD_PACKAGE, ThirdPartyDefaults.DOUYIN_PACKAGE, ThirdPartyDefaults.XHS_PACKAGE -> {
-                    if (LegacyData.isAppSwitchEnabled(context, pkg) &&
-                        title == LegacyData.getTitleForPackage(context, pkg, ThirdPartyDefaults.defaultTitleFor(pkg))
-                    ) {
-                        LegacyData.addLog(context, "$pkg 通知: $text")
-                        addNotificationAsCustomSmsIfNotInInboxDelayed(context, text)
+                    // 多个标题：任一命中即可。用户没填任何标题时才回退到默认标题。
+                    if (LegacyData.isAppSwitchEnabled(context, pkg)) {
+                        val saved = LegacyData.getTitlesForPackage(context, pkg, 5, ThirdPartyDefaults.defaultTitleFor(pkg))
+                            .flatMap { LegacyData.splitTitles(it) }.filter { it.isNotBlank() }
+                        if (saved.isNotEmpty() && saved.any { it == title.trim() }) {
+                            LegacyData.addLog(context, "$pkg 通知: $text")
+                            addNotificationAsCustomSmsIfNotInInboxDelayed(context, text)
+                        }
                     }
                 }
                 ThirdPartyDefaults.WECHAT_PACKAGE -> {
+                    // 微信按会话名匹配，支持多个联系人；不再注入默认名字，没填则不监听。
                     if (LegacyData.isAppSwitchEnabled(context, pkg)) {
-                        val titles = LegacyData.getTitlesForPackage(context, pkg, 5, ThirdPartyDefaults.WECHAT_DEFAULT_FIRST)
-                        val saved = titles.filter { it.isNotBlank() }.map { it.trim() }
+                        val titles = LegacyData.getTitlesForPackage(context, pkg, 5)
+                        val saved = titles.flatMap { LegacyData.splitTitles(it) }.filter { it.isNotBlank() }
                         val candidates = listOf(title, conversationTitle, subText, sbn.notification.tickerText?.toString() ?: "")
                             .map { it.trim() }.filter { it.isNotEmpty() }
                         val matched = saved.isNotEmpty() && candidates.any { cand -> saved.any { it == cand } }

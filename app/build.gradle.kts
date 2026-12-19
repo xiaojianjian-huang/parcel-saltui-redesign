@@ -4,6 +4,11 @@ plugins {
     id("org.jetbrains.compose")
 }
 
+// 每次交付递增 versionCode，避免系统提示「安装同一版本」；
+// APK 文件名带 V<versionCode> 便于识别，防止装错版本。
+val appVersionCode = 61
+val appVersionName = "2.57"
+
 android {
     namespace = "com.parcel.redesign"
     compileSdk {
@@ -14,8 +19,8 @@ android {
         applicationId = "com.parcel.redesign"
         minSdk = 24
         targetSdk = 37
-        versionCode = 39
-        versionName = "2.35-splash-address-fix"
+        versionCode = appVersionCode
+        versionName = appVersionName
         // 仅保留中文/英文资源，剔除依赖库里的其它语言（安全的体积瘦身）
         resourceConfigurations += listOf("zh", "en")
     }
@@ -50,5 +55,14 @@ dependencies {
     implementation("org.jetbrains.compose.runtime:runtime:1.13.0")
     implementation("org.jetbrains.compose.ui:ui:1.13.0")
     implementation("org.jetbrains.compose.material3:material3:1.13.0")
-    implementation("org.jetbrains.compose.material:material-icons-core:1.7.3")
+    implementation("androidx.compose.material:material-icons-core:1.7.3")
+}
+
+// 自定义 APK 文件名：带 V<versionCode> 与构建类型，便于识别、防止装错版本
+androidComponents {
+    onVariants(selector().all()) { variant ->
+        variant.outputs.forEach { output ->
+            output.outputFileName.set("parcel-redesign-V${appVersionCode}-${variant.buildType}.apk")
+        }
+    }
 }

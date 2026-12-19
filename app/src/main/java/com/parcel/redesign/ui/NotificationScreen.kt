@@ -12,12 +12,17 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -40,23 +45,36 @@ fun NotificationScreen(nav: NavController, context: Context) {
     var systemSmsSwitch by remember { mutableStateOf(LegacyData.getSystemSmsNotifySwitch(context)) }
     var systemPkgs by remember { mutableStateOf(LegacyData.getSystemSmsPackages(context).toList()) }
     var showSmsPicker by remember { mutableStateOf(false) }
-    var pkgTitles by remember {
-        mutableStateOf(
-            mapOf(
-                ThirdPartyDefaults.PDD_PACKAGE to LegacyData.getAppTitle(context, ThirdPartyDefaults.PDD_PACKAGE),
-                ThirdPartyDefaults.DOUYIN_PACKAGE to LegacyData.getAppTitle(context, ThirdPartyDefaults.DOUYIN_PACKAGE),
-                ThirdPartyDefaults.XHS_PACKAGE to LegacyData.getAppTitle(context, ThirdPartyDefaults.XHS_PACKAGE),
-                ThirdPartyDefaults.WECHAT_PACKAGE to (LegacyData.getTitlesForPackage(context, ThirdPartyDefaults.WECHAT_PACKAGE, 5, ThirdPartyDefaults.WECHAT_DEFAULT_FIRST).firstOrNull() ?: "")
-            ).toMutableMap()
-        )
+    // 标题输入「添加成功」提示去重：本次编辑过标题置 true；按 Done 或离开页面时若仍为 true 则弹 Toast 并复位，
+    // 避免「按完 Done 弹一次 + 直接返回又弹一次」的重复提示。
+    val titleDirty = remember { mutableStateOf(false) }
+    DisposableEffect(Unit) {
+        onDispose {
+            if (titleDirty.value) {
+                Toast.makeText(context, "添加成功", Toast.LENGTH_SHORT).show()
+                titleDirty.value = false
+            }
+        }
     }
-    var pkgSwitches by remember {
-        mutableStateOf(
+    // 用 SnapshotStateMap：内部 [key]=value 修改会触发重组，否则普通 MutableMap 改元素界面不刷新（开关看着打不开）
+    val pkgTitles = remember {
+        mutableStateMapOf<String, String>().apply {
+            // 统一读取已保存的多个标题并用「、」回显；不再为微信注入默认名字
             listOf(
                 ThirdPartyDefaults.PDD_PACKAGE, ThirdPartyDefaults.DOUYIN_PACKAGE,
                 ThirdPartyDefaults.XHS_PACKAGE, ThirdPartyDefaults.WECHAT_PACKAGE
-            ).associateWith { LegacyData.getAppSwitch(context, it) }.toMutableMap()
-        )
+            ).forEach { pkg ->
+                put(pkg, LegacyData.getTitlesForPackage(context, pkg).joinToString("、"))
+            }
+        }
+    }
+    val pkgSwitches = remember {
+        mutableStateMapOf<String, Boolean>().apply {
+            listOf(
+                ThirdPartyDefaults.PDD_PACKAGE, ThirdPartyDefaults.DOUYIN_PACKAGE,
+                ThirdPartyDefaults.XHS_PACKAGE, ThirdPartyDefaults.WECHAT_PACKAGE
+            ).forEach { put(it, LegacyData.getAppSwitch(context, it)) }
+        }
     }
 
     fun refreshAccess() {
@@ -64,7 +82,7 @@ fun NotificationScreen(nav: NavController, context: Context) {
         batteryIgnored = isBatteryIgnored(context)
     }
 
-    SubPage("通知监听", nav) {
+    SubPage("通知取件码", nav) {
         ItemOuterTip(text = "开启后可从第三方 App 通知与系统短信通知中自动提取取件码；所有处理均在本机完成。")
 
         ItemOuterTitle(text = "总开关")
@@ -80,9 +98,8 @@ fun NotificationScreen(nav: NavController, context: Context) {
                         try { android.service.notification.NotificationListenerService.requestRebind(
                             ComponentName(context, ParcelNotificationListenerService::class.java)) } catch (_: Exception) {}
                     } else {
-                        // 主开关关闭时联动关闭所有第三方 App 开关
-                        pkgSwitches.keys.forEach { pkg -> LegacyData.setAppSwitch(context, pkg, false) }
-                        pkgSwitches = pkgSwitches.mapValues { false }.toMutableMap()
+                        // 主开关关闭时不清空下级开关值，仅通过 enabled=mainSwitch 置灰，方便下次恢复
+                        showSmsPicker = false
                     }
                 },
                 text = "从第三方APP获取取件码",
@@ -103,11 +120,12 @@ fun NotificationScreen(nav: NavController, context: Context) {
             ItemSwitcher(
                 state = systemSmsSwitch,
                 onChange = { systemSmsSwitch = it; LegacyData.setSystemSmsNotifySwitch(context, it) },
+                enabled = mainSwitch,
                 text = "监听短信 App 通知",
-                sub = "短信读不到时，自动保存所选短信 App 的通知"
+                sub = if (!mainSwitch) "需先打开总开关" else "短信读不到时，自动保存所选短信 App 的通知"
             )
-            Item(onClick = { showSmsPicker = !showSmsPicker }, text = "选择短信应用",
-                sub = if (systemPkgs.isEmpty()) "未选择短信应用" else "已监听：${systemPkgs.joinToString("、") { appLabel(context, it) }}")
+            Item(onClick = { showSmsPicker = !showSmsPicker }, enabled = mainSwitch, text = "选择短信应用",
+                sub = if (!mainSwitch) "需先打开总开关" else if (systemPkgs.isEmpty()) "未选择短信应用" else "已监听：${systemPkgs.joinToString("、") { appLabel(context, it) }}")
             if (showSmsPicker) {
                 candidateSmsPackages(context).forEach { pkg ->
                     Item(onClick = {
@@ -129,23 +147,32 @@ fun NotificationScreen(nav: NavController, context: Context) {
         ScreenCard {
             listenedApps.forEachIndexed { index, (pkg, label) ->
                 ItemSwitcher(
-                    // state 只反映真实存储值，不再与 mainSwitch 做「与」运算（否则总开关关闭/未授权时永远打不开）
                     state = pkgSwitches[pkg] ?: false,
-                    onChange = {
-                        if (!mainSwitch) {
-                            Toast.makeText(context, "请先打开「从第三方APP获取取件码」总开关", Toast.LENGTH_SHORT).show()
-                        } else {
-                            pkgSwitches[pkg] = it; LegacyData.setAppSwitch(context, pkg, it)
-                        }
-                    },
+                    onChange = { pkgSwitches[pkg] = it; LegacyData.setAppSwitch(context, pkg, it) },
+                    enabled = mainSwitch,
                     text = label,
-                    sub = if (!mainSwitch) "需先打开总开关" else
-                        "监听标题：${pkgTitles[pkg]?.takeIf { it.isNotBlank() } ?: ThirdPartyDefaults.defaultTitleFor(pkg).ifBlank { "默认" }}"
+                    sub = if (!mainSwitch) "需先打开总开关" else {
+                        val shown = pkgTitles[pkg]?.takeIf { it.isNotBlank() }
+                            ?: ThirdPartyDefaults.defaultTitleFor(pkg).ifBlank { "未设置" }
+                        "监听标题：$shown"
+                    }
                 )
                 SaltInputLine(
                     value = pkgTitles[pkg] ?: "",
-                    onChange = { v -> pkgTitles[pkg] = v; LegacyData.setAppTitle(context, pkg, v) },
-                    hint = if (pkg == ThirdPartyDefaults.WECHAT_PACKAGE) "会话名（多个用逗号分隔）" else "监听标题"
+                    onChange = { v ->
+                        pkgTitles[pkg] = v
+                        // 按逗号拆成多个标题存储（兼容顿号/分号输入）；微信不再预置默认名字
+                        LegacyData.setAppTitles(context, pkg, LegacyData.splitTitles(v))
+                        titleDirty.value = true
+                    },
+                    onDone = {
+                        // 回车=完成：内容已在 onChange 实时保存，这里再确保一次并弹提示，然后复位去重标志
+                        LegacyData.setAppTitles(context, pkg, LegacyData.splitTitles(pkgTitles[pkg] ?: ""))
+                        Toast.makeText(context, "添加成功", Toast.LENGTH_SHORT).show()
+                        titleDirty.value = false
+                    },
+                    enabled = mainSwitch,
+                    hint = "多个标题用逗号分隔，如：标题一，标题二"
                 )
                 // 最后一个输入框底部补 subPadding(12dp)：Card 本身无 content padding，
                 // 中间项靠下一个 Item 的顶部内边距撑开，末项无后继 Item 故需单独补，避免贴住卡片底边
@@ -157,14 +184,15 @@ fun NotificationScreen(nav: NavController, context: Context) {
 
         ItemOuterTitle(text = "保活建议")
         ScreenCard {
-            Item(onClick = {}, text = "下拉通知栏添加开关", sub = "编辑快速设置，添加名为「取件码」的开关，可一键重启监听")
+            Item(onClick = { openQuickSettings(context) }, text = "下拉通知栏添加「取件码」开关", sub = "点击展开通知栏，点「编辑」将「取件码」加入快捷开关")
             Item(onClick = {}, text = "允许自启动与后台运行", sub = "在系统设置中允许本应用自启动、关联启动")
             Item(onClick = {}, text = "刷新授权状态", sub = "点击重新检测通知读取与电池状态")
         }
-        // 刷新按钮单独放置：SaltUI 风格圆角按压反馈
+        // 刷新按钮单独放置：严格按 SaltUI ButtonDefaults 胶囊圆角（CircleShape）+ Regular 档 48dp 高；字号/配色不变
         Box(
             modifier = Modifier.fillMaxWidth().padding(horizontal = SaltTheme.dimens.padding, vertical = 12.dp)
-                .clip(SaltTheme.shapes.medium).background(colors.subBackground)
+                .height(48.dp)
+                .clip(androidx.compose.foundation.shape.RoundedCornerShape(50)).background(colors.subBackground)
                 .clickable {
                     refreshAccess()
                     val grantState = if (accessGranted) "通知读取已授权" else "通知读取未授权"
@@ -173,8 +201,7 @@ fun NotificationScreen(nav: NavController, context: Context) {
                 },
             contentAlignment = Alignment.Center
         ) {
-            Text("重新检测权限状态", color = colors.highlight, fontSize = 15.sp, fontWeight = FontWeight.Medium,
-                modifier = Modifier.padding(vertical = 12.dp))
+            Text("重新检测权限状态", color = colors.highlight, fontSize = 15.sp, fontWeight = FontWeight.Medium)
         }
         Spacer(modifier = Modifier.height(24.dp))
     }
@@ -182,13 +209,30 @@ fun NotificationScreen(nav: NavController, context: Context) {
 
 @OptIn(UnstableSaltUiApi::class)
 @Composable
-private fun SaltInputLine(value: String, onChange: (String) -> Unit, hint: String) {
+private fun SaltInputLine(
+    value: String,
+    onChange: (String) -> Unit,
+    onDone: () -> Unit,
+    hint: String,
+    enabled: Boolean = true
+) {
+    val focusManager = LocalFocusManager.current
     Box(modifier = Modifier.fillMaxWidth()
         .padding(horizontal = SaltTheme.dimens.padding)
         .clip(SaltTheme.shapes.medium)
         .background(SaltTheme.colors.subBackground)
-        .border(Dp.Hairline, SaltTheme.colors.stroke, SaltTheme.shapes.medium)) {
-        ItemEdit(text = value, onChange = onChange, hint = hint)
+        .border(Dp.Hairline, SaltTheme.colors.stroke, SaltTheme.shapes.medium)
+        .alpha(if (enabled) 1f else 0.5f)) {
+        ItemEdit(
+            text = value,
+            // 过滤换行：回车键走「完成」而非插入新行；内容每次 onChange 已实时落盘
+            onChange = { v -> onChange(v.replace("\n", "")) },
+            hint = hint,
+            readOnly = !enabled,
+            // 回车键 = 完成：收键盘 + 保存 + Toast 提示（保存/提示由 onDone 处理）
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus(); onDone() })
+        )
     }
 }
 
@@ -212,6 +256,19 @@ private fun openNotificationAccess(context: Context) {
     } catch (_: Exception) {
         try { context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) {}
     }
+}
+
+/** 展开下拉通知栏，引导用户把「取件码」Tile 加入快捷开关。反射失败不影响 Toast 提示。 */
+private fun openQuickSettings(context: Context) {
+    try {
+        @Suppress("DEPRECATION")
+        val statusBar = context.getSystemService("statusbar")
+        statusBar?.javaClass?.getMethod("expandNotificationsPanel")?.let { m ->
+            m.isAccessible = true
+            m.invoke(statusBar)
+        }
+    } catch (_: Exception) {}
+    Toast.makeText(context, "从顶部下拉通知栏 → 点「编辑」→ 找到「取件码」拖入快捷开关", Toast.LENGTH_LONG).show()
 }
 
 /** 取应用显示名，失败时回退包名 */
