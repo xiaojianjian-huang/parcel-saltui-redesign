@@ -23,13 +23,10 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import com.moriafly.salt.ui.*
-import com.moriafly.salt.ui.dialog.InputDialog
 import com.moriafly.salt.ui.popup.PopupActionMenu
 import com.moriafly.salt.ui.popup.popupMenuAnchor
 import com.moriafly.salt.ui.popup.rememberPopupMenuAnchor
@@ -90,8 +87,8 @@ fun AddressEditField(
         Box(modifier = Modifier.fillMaxWidth()
             .padding(horizontal = SaltTheme.dimens.padding)
             .clip(SaltTheme.shapes.medium)
-            .background(SaltTheme.colors.subBackground)
-            .border(Dp.Hairline, SaltTheme.colors.stroke, SaltTheme.shapes.medium)) {
+            // 对齐 SaltUI：不铺半透明 subBackground（避免嵌套卡片双层叠加发虚/丢失），1dp stroke 边框勾出输入区。
+            .border(1.dp, SaltTheme.colors.stroke, SaltTheme.shapes.medium)) {
             SingleLineItemEdit(
                 text = text,
                 onChange = onChange,
@@ -103,7 +100,7 @@ fun AddressEditField(
                     .onGloballyPositioned { fieldBottomPx = it.boundsInWindow().bottom }
                     .onFocusChanged { state ->
                         isFocusedNow = state.isFocused
-                        UiLog.d("focus/$logTag", "isFocused=${state.isFocused} ime=${imeBottomPx.value.toInt()} fieldBottom=${fieldBottomPx.toInt()}")
+                        UiLog.d("focus/$logTag", "isFocused=${state.isFocused} ime=${imeBottomPx.value} fieldBottom=${fieldBottomPx.toInt()}")
                         if (state.isFocused) {
                             // 聚焦瞬间键盘是否已弹起：
                             // - 未弹起 = 首次点击 → 等键盘弹起后手动补偿到 24dp；
@@ -126,7 +123,7 @@ fun AddressEditField(
                                     val gap = viewportBottom - fieldBottomPx
                                     val targetPx = with(density) { 24.dp.toPx() }
                                     val delta = targetPx - gap
-                                    UiLog.d("focus/$logTag", "补偿测量 winH=${windowInfo.containerSize.height} ime=${imePx.toInt()} fieldBottom=${fieldBottomPx.toInt()} gap=${gap.toInt()} target=${targetPx.toInt()} delta=${delta.toInt()}")
+                                    UiLog.d("focus/$logTag", "补偿测量 winH=${windowInfo.containerSize.height} ime=$imePx fieldBottom=${fieldBottomPx.toInt()} gap=${gap.toInt()} target=${targetPx.toInt()} delta=${delta.toInt()}")
                                     if (gap < targetPx) scroll.dispatchRawDelta(targetPx - gap)
                                 }
                             }
@@ -312,6 +309,8 @@ fun AddRuleScreen(
             modifier = Modifier
                 .clip(androidx.compose.foundation.shape.RoundedCornerShape(50))
                 .background(if (canAdd) SaltTheme.colors.highlight else SaltTheme.colors.subBackground)
+                // 次按钮态补描边，浅色/深色下都看得清胶囊边界
+                .border(1.dp, SaltTheme.colors.stroke, androidx.compose.foundation.shape.RoundedCornerShape(50))
                 .clickable { doSave() }
                 .padding(horizontal = 20.dp, vertical = 8.dp),
             contentAlignment = androidx.compose.ui.Alignment.Center

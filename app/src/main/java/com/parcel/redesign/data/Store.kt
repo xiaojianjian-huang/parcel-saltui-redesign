@@ -268,11 +268,17 @@ object Store {
     }
 
     // ---------- 运行日志 ----------
+    /** 写入一条日志。级别按关键词自动标注：出错/失败/异常→[E]，警告/跳过→[W]，其余→[I]。 */
     fun addLog(ctx: Context, text: String) {
+        val level = when {
+            text.contains("出错") || text.contains("失败") || text.contains("异常") -> "E"
+            text.contains("跳过") || text.contains("未启用") || text.contains("重试") -> "W"
+            else -> "I"
+        }
         val raw = getStr(ctx, "logs", "[]")
         val arr = try { JSONArray(raw) } catch (e: Exception) { JSONArray() }
         arr.put(JSONObject().apply {
-            put("t", System.currentTimeMillis()); put("text", text)
+            put("t", System.currentTimeMillis()); put("text", "[$level] $text")
         })
         while (arr.length() > 300) arr.remove(0)
         saveStr(ctx, "logs", arr.toString())
@@ -302,8 +308,14 @@ object Store {
         sb.appendLine("版本: $version")
         sb.appendLine("机型: ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}")
         sb.appendLine("Android: ${android.os.Build.VERSION.RELEASE} (API ${android.os.Build.VERSION.SDK_INT})")
+        val night = ctx.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK
+        sb.appendLine("主题: ${if (night == android.content.res.Configuration.UI_MODE_NIGHT_YES) "深色" else "浅色"}")
+        sb.appendLine("长辈模式: ${if (getBool(ctx, "elder", false)) "开" else "关"}")
+        val dm = ctx.resources.displayMetrics
+        sb.appendLine("分辨率: ${dm.widthPixels}x${dm.heightPixels} (密度 ${dm.density})")
         val fmt = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", java.util.Locale.getDefault())
         sb.appendLine("导出时间: ${fmt.format(java.util.Date())}")
+        sb.appendLine("日志条数: ${getLogs(ctx).size}")
         sb.appendLine("------------------------")
         getLogs(ctx).forEach { (t, text) ->
             sb.appendLine("${fmt.format(java.util.Date(t))}  $text")

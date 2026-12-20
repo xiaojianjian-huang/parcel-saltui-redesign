@@ -3,7 +3,7 @@ package com.parcel.redesign.data
 import android.content.Context
 import com.parcel.redesign.util.SmsParser
 import com.parcel.redesign.util.SmsUtil
-import com.parcel.redesign.util.isSameDay
+import java.util.Calendar
 
 /**
  * 数据仓库：把系统短信 + 自定义短信聚合、解析、按地址分组、应用完成态。
@@ -54,6 +54,16 @@ object Repository {
         val map = linkedMapOf<String, ParcelData>()
         val failed = mutableListOf<SmsModel>()
 
+        // 去重优化：原实现对组内每条做 any{} 逐条比对（O(n²)），且 isSameDay 每次 new 2 个 Calendar。
+        // 改为「地址+取件码+日期键」登记本 O(1) 查重；日期键严格沿用 isSameDay 口径（年 + 一年中的第几天），
+        // Calendar 只建一个复用，避免误删不同天正常码或漏删同天重复码。
+        val seenKeys = HashMap<String, MutableSet<String>>()
+        val dayCal = Calendar.getInstance()
+        fun dayKeyOf(ts: Long): Int {
+            dayCal.timeInMillis = ts
+            return dayCal.get(Calendar.YEAR) * 1000 + dayCal.get(Calendar.DAY_OF_YEAR)
+        }
+
         messages.forEach { sms ->
             // 优先使用用户手动编辑后的解析结果
             val r = edits[sms.id]?.let { e ->
@@ -68,11 +78,13 @@ object Repository {
                 val groupTitle = if (preferLocker && r.lockerNumber.isNotBlank()) "${r.lockerNumber}号柜" else displayAddress
                 val data = SmsData(r.address, r.code, sms, key, false, r.lockerNumber, r.compartmentNumber)
                 success.add(data)
-                val parcel = map.getOrPut(groupTitle) { ParcelData(groupTitle, mutableListOf()) }
-                val dup = parcel.smsDataList.any {
-                    it.address == data.address && it.code == data.code && isSameDay(it.sms.timestamp, sms.timestamp)
+                // 查重键用地址+码+日期，分隔符用不可见字符避免与内容冲突
+                val dedupKey = "${data.address}\u0000${data.code}\u0000${dayKeyOf(sms.timestamp)}"
+                val bucket = seenKeys.getOrPut(groupTitle) { HashSet() }
+                if (bucket.add(dedupKey)) {
+                    val parcel = map.getOrPut(groupTitle) { ParcelData(groupTitle, mutableListOf()) }
+                    parcel.smsDataList.add(data.copy())
                 }
-                if (!dup) parcel.smsDataList.add(data.copy())
             } else {
                 failed.add(sms)
             }

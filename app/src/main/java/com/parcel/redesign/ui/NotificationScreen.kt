@@ -23,7 +23,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.moriafly.salt.ui.*
@@ -193,6 +192,8 @@ fun NotificationScreen(nav: NavController, context: Context) {
             modifier = Modifier.fillMaxWidth().padding(horizontal = SaltTheme.dimens.padding, vertical = 12.dp)
                 .height(48.dp)
                 .clip(androidx.compose.foundation.shape.RoundedCornerShape(50)).background(colors.subBackground)
+                // 次按钮态补描边，浅色/深色下都看得清胶囊边界
+                .border(1.dp, colors.stroke, androidx.compose.foundation.shape.RoundedCornerShape(50))
                 .clickable {
                     refreshAccess()
                     val grantState = if (accessGranted) "通知读取已授权" else "通知读取未授权"
@@ -220,8 +221,8 @@ private fun SaltInputLine(
     Box(modifier = Modifier.fillMaxWidth()
         .padding(horizontal = SaltTheme.dimens.padding)
         .clip(SaltTheme.shapes.medium)
-        .background(SaltTheme.colors.subBackground)
-        .border(Dp.Hairline, SaltTheme.colors.stroke, SaltTheme.shapes.medium)
+        // 对齐 SaltUI：不铺半透明 subBackground（避免嵌套卡片双层叠加发虚/丢失），1dp stroke 边框勾出输入区。
+        .border(1.dp, SaltTheme.colors.stroke, SaltTheme.shapes.medium)
         .alpha(if (enabled) 1f else 0.5f)) {
         ItemEdit(
             text = value,

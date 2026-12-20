@@ -85,7 +85,7 @@ class ParcelNotificationListenerService : NotificationListenerService() {
                         val saved = LegacyData.getTitlesForPackage(context, pkg, 5, ThirdPartyDefaults.defaultTitleFor(pkg))
                             .flatMap { LegacyData.splitTitles(it) }.filter { it.isNotBlank() }
                         if (saved.isNotEmpty() && saved.any { it == title.trim() }) {
-                            LegacyData.addLog(context, "$pkg 通知: $text")
+                            LegacyData.addLog(context, "$pkg 通知命中标题（正文 ${text.length} 字，已脱敏）")
                             addNotificationAsCustomSmsIfNotInInboxDelayed(context, text)
                         }
                     }
@@ -108,7 +108,7 @@ class ParcelNotificationListenerService : NotificationListenerService() {
                     if (pkg == context.packageName) return
                     if (LegacyData.getSystemSmsNotifySwitch(context) && LegacyData.getSystemSmsPackages(context).contains(pkg)) {
                         if (text.isNotBlank()) {
-                            LegacyData.addLog(context, "短信通知: $text")
+                            LegacyData.addLog(context, "短信 App 通知命中（正文 ${text.length} 字，已脱敏）")
                             addNotificationAsCustomSmsIfNotInInboxDelayed(context, text)
                         }
                     }
@@ -143,9 +143,9 @@ class ParcelNotificationListenerService : NotificationListenerService() {
             val exists = try { LegacySmsUtil.inboxContainsBodyRecent(context, content, 12 * 60 * 60 * 1000L) } catch (_: Exception) { false }
             if (!exists) {
                 addNotificationAsCustomSms(context, content)
-                LegacyData.addLog(context, "通知保存: $content")
+                LegacyData.addLog(context, "通知保存为取件码（正文 ${content.length} 字，已脱敏）")
             } else {
-                LegacyData.addLog(context, "通知文本已在短信箱，跳过保存: $content")
+                LegacyData.addLog(context, "通知文本已在短信箱，跳过保存（正文 ${content.length} 字，已脱敏）")
             }
         }
     }

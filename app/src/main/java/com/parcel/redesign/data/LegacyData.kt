@@ -142,32 +142,12 @@ object LegacyData {
         main(ctx).edit().putString("custom_sms_list", kept.toString()).apply()
     }
 
-    // ---------- 日志（增强：带版本、按天过滤） ----------
+    // ---------- 日志 ----------
+    // 统一走 Store（key=logs）：此前业务日志写在独立的 logs_json，日志页/导出只读 logs，导致
+    // 通知/短信/广播等日志全部看不到。改为委托 Store.addLog，一处写入、一处展示、一处导出。
     fun addLog(ctx: Context, text: String) {
-        val arr = try { JSONArray(main(ctx).getString("logs_json", "[]")) } catch (_: Exception) { JSONArray() }
-        val version = try {
-            ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName ?: ""
-        } catch (_: Exception) { "" }
-        arr.put(JSONObject().apply { put("timestamp", System.currentTimeMillis()); put("text", text); put("version", version) })
-        while (arr.length() > 500) arr.remove(0)
-        main(ctx).edit().putString("logs_json", arr.toString()).apply()
+        Store.addLog(ctx, text)
     }
-    fun getLogs(ctx: Context, dayMillis: Long? = null): List<LogEntry> {
-        val arr = try { JSONArray(main(ctx).getString("logs_json", "[]")) } catch (_: Exception) { JSONArray() }
-        val list = (0 until arr.length()).map { i ->
-            val o = arr.getJSONObject(i)
-            LogEntry(o.getLong("timestamp"), o.getString("text"), o.optString("version", ""))
-        }.sortedByDescending { it.timestamp }
-        return if (dayMillis == null) list else {
-            val cal = java.util.Calendar.getInstance().apply { timeInMillis = dayMillis }
-            val y = cal.get(java.util.Calendar.YEAR); val d = cal.get(java.util.Calendar.DAY_OF_YEAR)
-            list.filter {
-                val c = java.util.Calendar.getInstance().apply { timeInMillis = it.timestamp }
-                c.get(java.util.Calendar.YEAR) == y && c.get(java.util.Calendar.DAY_OF_YEAR) == d
-            }
-        }
-    }
-    fun clearAllLogs(ctx: Context) = main(ctx).edit().remove("logs_json").apply()
 
     // ---------- 备注 ----------
     fun getCodeNotes(ctx: Context): Map<String, String> {
@@ -217,15 +197,12 @@ object LegacyData {
         getCustomSmsByTimeFilter(ctx, 1).any { it.body == content }
 }
 
-data class LogEntry(val timestamp: Long, val text: String, val version: String = "")
-
 /** 第三方通知监听默认常量（与原项目 ThirdPartyDefaults 一致） */
 object ThirdPartyDefaults {
     const val PDD_PACKAGE = "com.xunmeng.pinduoduo"
     const val DOUYIN_PACKAGE = "com.ss.android.ugc.aweme"
     const val XHS_PACKAGE = "com.xingin.xhs"
     const val WECHAT_PACKAGE = "com.tencent.mm"
-    const val WECHAT_DEFAULT_FIRST = "老婆"
     fun defaultTitleFor(pkg: String): String = when (pkg) {
         PDD_PACKAGE -> "商品待取件提醒"
         DOUYIN_PACKAGE -> "包裹已放至自提柜/代收点"

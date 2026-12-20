@@ -2,7 +2,6 @@ package com.parcel.redesign
 
 import android.Manifest
 import android.content.ClipboardManager
-import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -56,8 +55,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import androidx.compose.material3.Text
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -81,7 +78,6 @@ import androidx.compose.ui.unit.sp
 import com.moriafly.salt.ui.*
 import com.moriafly.salt.ui.dialog.BasicDialog
 import com.moriafly.salt.ui.dialog.DialogTitle
-import com.moriafly.salt.ui.dialog.InputDialog
 import com.moriafly.salt.ui.dialog.YesNoDialog
 import com.moriafly.salt.ui.popup.PopupActionMenu
 import com.moriafly.salt.ui.popup.PopupMenuItem
@@ -335,20 +331,9 @@ class NavController(initial: Screen = Screen.Home) {
 private fun checkSmsPermission(context: Context): Boolean =
     ContextCompat.checkSelfPermission(context, Manifest.permission.READ_SMS) == PackageManager.PERMISSION_GRANTED
 
-val qrOptions = com.parcel.redesign.util.IdentityCodeLauncher.entries.map { it.label }
 val filterOptions = listOf("全部") + (1..7).map { "近 $it 天" } + listOf("仅未取件")
 
 /* ---------------- 通用外部跳转 ---------------- */
-private fun openApp(context: Context, pkg: String) {
-    try {
-        val intent = context.packageManager.getLaunchIntentForPackage(pkg)
-        if (intent != null) context.startActivity(intent)
-        else Toast.makeText(context, "未安装应用：$pkg", Toast.LENGTH_SHORT).show()
-    } catch (e: Exception) {
-        Toast.makeText(context, "打开失败：${e.message}", Toast.LENGTH_SHORT).show()
-    }
-}
-
 private fun openUrl(context: Context, url: String) {
     try {
         context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
@@ -394,6 +379,9 @@ fun HomeScreen(
 
     // 应用筛选 + 排序 + 隐藏已取件（全部在内存完成，切换筛选零 IO）
     val completeTimes = remember(result) { Store.getCompleteTimes(context) }
+    // 备注缓存：原先列表每条都调 Store.getNotes（内部解析 2 个 JSON），N 条=2N 次解析。
+    // 提到外层随 result 读一次做成 Map；备注保存后 saveNote→onRefresh→dataVersion++→result 重载，缓存自动失效。
+    val notes = remember(result) { Store.getNotes(context) }
     val now = System.currentTimeMillis()
     // 「近 N 天」在内存按时间戳过滤，口径与旧版 SQL 一致：当天 00:00 往前推 (N-1) 天。
     // 数据加载层现在始终读取全部短信，筛选切换无需重新读短信/重新解析。
@@ -409,6 +397,10 @@ fun HomeScreen(
             }.timeInMillis
         } else 0L
     }
+    // 实时未取件优先：result.parcels 已由 Repository.recalculate 按「num>0 优先 + 地址名次序」排好，
+    // 直接用其顺序——取/恢复取件码后地址即时重排，未取件始终在前。
+    // 记录「操作前正在看的地址」：点击取/恢复码时写入，待 result 重载后由 effect 决定跟随或切换。
+    var focusAddressBefore by remember { mutableStateOf<String?>(null) }
     var groups = result.parcels.map { p ->
         var list = p.smsDataList.toList()
         if (daysCutoff > 0L) list = list.filter { it.sms.timestamp >= daysCutoff }
@@ -424,6 +416,7 @@ fun HomeScreen(
         p.copy(smsDataList = list.toMutableList())
     }.filter { it.smsDataList.isNotEmpty() }
     if (filter == "仅未取件") groups = groups.filter { it.num > 0 }
+    // 保持 result.parcels 的天然顺序（未取件优先 + 地址名次序），取/恢复码后立即重排。
 
     val pendingAll = result.parcels.sumOf { p -> p.smsDataList.count { !it.isCompleted } }
 
@@ -537,18 +530,21 @@ fun HomeScreen(
                         val locationNotes = mutableListOf<String>()
                         if (!showCabinet && data.lockerNumber.isNotBlank()) locationNotes.add("${data.lockerNumber}号柜")
                         if (showCompartment && data.compartmentNumber.isNotBlank()) locationNotes.add("格口 ${data.compartmentNumber}")
-                        val note = Store.getNotes(context)[data.sms.id].orEmpty()
+                        val note = notes[data.sms.id].orEmpty()
                         Row(
                             modifier = Modifier.fillMaxWidth()
                                 .combinedClickable(
                                     onClick = {
+                                        // 横向布局：记下操作前正在看的地址，待 result 重载、地址重排后，
+                                        // 由 effect 决定跟随它到新位置（仍有未取件）或切到下一个有未取件的地址（已取空）。
+                                        if (layoutMode == "横向布局") focusAddressBefore = group.address
                                         Repository.toggleCompleted(context, data.sms)
                                         com.parcel.redesign.widget.WidgetRefresher.refreshAll(context)
                                         onRefresh()
                                     },
                                     onLongClick = {
                                         noteTarget = data.sms.id
-                                        noteDraft = Store.getNotes(context)[data.sms.id].orEmpty()
+                                        noteDraft = notes[data.sms.id].orEmpty()
                                     }
                                 )
                                 .padding(horizontal = SaltTheme.dimens.padding, vertical = 13.dp),
@@ -591,26 +587,30 @@ fun HomeScreen(
                 // 横向布局：顶部地址栏「+ 地址标签(可滑动/点击居中) ✓」+ HorizontalPager 按地址分页
                 val pagerState = rememberPagerState(pageCount = { groups.size })
                 val pagerScope = rememberCoroutineScope()
-                // 恢复已取件码会让该地址的未取件数由 0 变正，groups 随之重排、该地址前移。
-                // 若卡位仍按页索引(currentPage)记录，索引不变但对应地址已变，卡位就会「跑到」别的地址。
-                // 因此在地址顺序变化时，取「变化前当前页的地址」，重排后找到它的新索引重新定位，
-                // 让卡位跟着这个地址一起前移。
-                val addresses = groups.map { it.address }
-                var prevAddresses by remember { mutableStateOf<List<String>>(emptyList()) }
-                LaunchedEffect(addresses.joinToString("\u0001")) {
-                    if (prevAddresses.isNotEmpty() && prevAddresses != addresses &&
-                        pagerState.currentPage < prevAddresses.size) {
-                        val addrBefore = prevAddresses[pagerState.currentPage]
-                        val newIndex = addresses.indexOf(addrBefore)
-                        if (newIndex in addresses.indices && newIndex != pagerState.currentPage) {
-                            pagerState.scrollToPage(newIndex)
+                // 地址数量减少导致当前页越界时的兜底。
+                LaunchedEffect(groups.size) {
+                    if (pagerState.currentPage >= groups.size && groups.isNotEmpty()) {
+                        pagerState.animateScrollToPage(0)
+                    }
+                }
+                // 实时未取件优先：地址会随取/恢复码即时重排。HorizontalPager 用稳定 key（见下）
+                // 按地址身份复用页面，重排不串内容、不闪。此处在 result 重载后统一处理视线：
+                //  - 操作前看的地址仍有未取件（如恢复码上浮）→ 平滑跟随到它的新位置；
+                //  - 已取空或被过滤（如取完下沉）→ 平滑切到第一个还有未取件的地址。
+                // 以 result 为 key，确保拿到重排后的最新 groups 再执行。
+                LaunchedEffect(result) {
+                    val addr = focusAddressBefore
+                    if (addr != null) {
+                        focusAddressBefore = null
+                        val newIdx = groups.indexOfFirst { it.address == addr }
+                        val target = if (newIdx in groups.indices && groups[newIdx].num > 0)
+                            newIdx // 仍有未取件：跟随它到新位置
+                        else
+                            groups.indexOfFirst { it.num > 0 } // 已取空/被过滤：下一个有未取件的
+                        if (target in groups.indices && target != pagerState.currentPage) {
+                            pagerState.animateScrollToPage(target)
                         }
                     }
-                    // 地址数量减少导致当前页越界时退回首页
-                    if (pagerState.currentPage >= groups.size && groups.isNotEmpty()) {
-                        pagerState.scrollToPage(0)
-                    }
-                    prevAddresses = addresses
                 }
                 Column(modifier = Modifier.fillMaxSize().weight(1f)) {
                     // 顶部横向地址栏：最左加号 + 中间地址标签 + 最右勾选
@@ -638,6 +638,16 @@ fun HomeScreen(
                         val tabListState = rememberLazyListState()
                         val tabWidths = remember { mutableStateMapOf<Int, Int>() }
                         var stripWidth by remember { mutableIntStateOf(0) }
+                        // 手势滑动/点击标签/地址重排这三条切页路径都会改 currentPage，
+                        // 统一在此把当前地址标签滚到地址栏正中，避免当前地址被滑出可视范围。
+                        // stripWidth=0 表示首次测量未完成，跳过以免算出错误偏移。
+                        LaunchedEffect(pagerState.currentPage, stripWidth) {
+                            val i = pagerState.currentPage
+                            if (stripWidth <= 0) return@LaunchedEffect
+                            val itemW = tabWidths[i] ?: 0
+                            val offset = -((stripWidth - itemW) / 2f).toInt()
+                            tabListState.animateScrollToItem(i, offset)
+                        }
                         LazyRow(
                             state = tabListState,
                             modifier = Modifier.weight(1f).onSizeChanged { stripWidth = it.width },
@@ -656,13 +666,8 @@ fun HomeScreen(
                                         .onSizeChanged { tabWidths[i] = it.width }
                                         .clip(SaltTheme.shapes.medium)
                                         .clickable {
+                                            // 只负责切页；标签居中由上方 currentPage 联动 effect 统一处理
                                             pagerScope.launch { pagerState.animateScrollToPage(i) }
-                                            // 点击后把该标签滚动到地址栏正中，防止长地址看不全
-                                            pagerScope.launch {
-                                                val itemW = tabWidths[i] ?: 0
-                                                val offset = -((stripWidth - itemW) / 2f).toInt()
-                                                tabListState.animateScrollToItem(i, offset)
-                                            }
                                         }
                                         .padding(horizontal = 14.dp, vertical = 10.dp)
                                 )
@@ -676,6 +681,7 @@ fun HomeScreen(
                                     val cur = groups.getOrNull(pagerState.currentPage)
                                     val pending = cur?.smsDataList?.filter { !it.isCompleted }?.map { it.sms } ?: emptyList()
                                     if (pending.isNotEmpty()) {
+                                        focusAddressBefore = cur?.address
                                         Repository.markAllCompleted(context, pending)
                                         Toast.makeText(context, "已取 ${pending.size} 件", Toast.LENGTH_SHORT).show()
                                         com.parcel.redesign.widget.WidgetRefresher.refreshAll(context)
@@ -693,6 +699,8 @@ fun HomeScreen(
                     }
                     HorizontalPager(
                         state = pagerState,
+                        // 稳定 key：按地址身份复用页面，地址重排时不会按索引复用导致内容错乱/闪一下。
+                        key = { groups[it].address },
                         modifier = Modifier.fillMaxWidth().weight(1f)
                     ) { page ->
                         Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
@@ -1218,8 +1226,8 @@ fun ImeAwareInputDialog(
             Box(
                 modifier = Modifier.fillMaxWidth()
                     .clip(SaltTheme.shapes.medium)
-                    .background(SaltTheme.colors.subBackground)
-                    .border(Dp.Hairline, SaltTheme.colors.stroke, SaltTheme.shapes.medium)
+                    // 对齐 SaltUI：不铺半透明 subBackground（弹窗 popup 已是实色），1dp stroke 边框勾出输入区。
+                    .border(1.dp, SaltTheme.colors.stroke, SaltTheme.shapes.medium)
                     .bringIntoViewRequester(bringIntoViewRequester)
             ) {
                 SingleLineItemEdit(
@@ -1244,7 +1252,9 @@ fun ImeAwareInputDialog(
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Box(
                     modifier = Modifier.weight(1f).clip(RoundedCornerShape(50))
-                        .background(SaltTheme.colors.subBackground).clickable { onDismiss() },
+                        .background(SaltTheme.colors.subBackground)
+                        .border(1.dp, SaltTheme.colors.stroke, RoundedCornerShape(50))
+                        .clickable { onDismiss() },
                     contentAlignment = Alignment.Center
                 ) { Text(cancelText, color = SaltTheme.colors.text, style = SaltTheme.textStyles.main, modifier = Modifier.padding(vertical = 12.dp)) }
                 Box(
@@ -1375,8 +1385,9 @@ fun TintedItemEdit(
             .fillMaxWidth()
             .padding(horizontal = SaltTheme.dimens.padding)
             .clip(SaltTheme.shapes.medium)
-            .background(SaltTheme.colors.subBackground)
-            .border(Dp.Hairline, SaltTheme.colors.stroke, SaltTheme.shapes.medium)
+            // 对齐 SaltUI：输入框不自带半透明 subBackground（避免嵌套在 ScreenCard 里双层叠加，
+            // 浅色发虚、深色偶发「丢失」）；改用 1dp 官方 stroke 边框勾出输入区，深浅色都清晰。
+            .border(1.dp, SaltTheme.colors.stroke, SaltTheme.shapes.medium)
     ) {
         SingleLineItemEdit(
             text = text,
@@ -1393,7 +1404,7 @@ fun TintedItemEdit(
                     // 把本输入框需要的额外底部距离写进页面 spec，使焦点自动滚动与手动补偿目标一致。
                     // 失焦时清零，避免残留到下一个输入框（尤其切到无额外距离的 AddressEditField）。
                     focusExtra.extraPx = if (state.isFocused) with(density) { imeExtraBottom.toPx() } else 0f
-                    com.parcel.redesign.util.UiLog.d("focus/$logTag", "isFocused=${state.isFocused} ime=${imeBottomPx.value.toInt()} fieldBottom=${fieldBottomPx.toInt()} extra=${focusExtra.extraPx.toInt()}")
+                    com.parcel.redesign.util.UiLog.d("focus/$logTag", "isFocused=${state.isFocused} ime=${imeBottomPx.value} fieldBottom=${fieldBottomPx.toInt()} extra=${focusExtra.extraPx.toInt()}")
                     if (state.isFocused) {
                         // 聚焦瞬间键盘是否已弹起：
                         // - 未弹起 = 首次点击 → 键盘弹起会挤到输入框，需等键盘稳定后手动补偿到 24dp；
@@ -1418,7 +1429,7 @@ fun TintedItemEdit(
                                 val delta = targetPx - gap
                                 com.parcel.redesign.util.UiLog.d(
                                     "focus/$logTag",
-                                    "补偿测量 winH=${windowInfo.containerSize.height} ime=${imePx.toInt()} fieldBottom=${fieldBottomPx.toInt()} gap=${gap.toInt()} target=${targetPx.toInt()} delta=${delta.toInt()}"
+                                    "补偿测量 winH=${windowInfo.containerSize.height} ime=$imePx fieldBottom=${fieldBottomPx.toInt()} gap=${gap.toInt()} target=${targetPx.toInt()} delta=${delta.toInt()}"
                                 )
                                 if (gap < targetPx) scroll.dispatchRawDelta(targetPx - gap)
                             }
@@ -1538,6 +1549,8 @@ fun AddScreen(nav: NavController, context: Context, existingAddresses: List<Stri
             modifier = Modifier
                 .clip(RoundedCornerShape(50))
                 .background(if (canSave) colors.highlight else colors.subBackground)
+                // 次按钮态（subBackground）补描边，浅色/深色下都看得清胶囊边界；主按钮态靠底色区分无需描边。
+                .border(1.dp, colors.stroke, RoundedCornerShape(50))
                 .clickable { doSave() }
                 .padding(horizontal = 20.dp, vertical = 8.dp),
             contentAlignment = Alignment.Center
@@ -1704,6 +1717,8 @@ fun SmsScreen(nav: NavController, result: ProcessResult, onAddRule: (String) -> 
                         modifier = Modifier.weight(1f).height(48.dp)
                             .clip(RoundedCornerShape(50))
                             .background(if (tab == idx) colors.highlight else colors.subBackground)
+                            // 未选中态补描边，浅色/深色下都看得清胶囊边界
+                            .border(1.dp, colors.stroke, RoundedCornerShape(50))
                             .clickable { tab = idx },
                         contentAlignment = Alignment.Center
                     ) {
@@ -1712,8 +1727,8 @@ fun SmsScreen(nav: NavController, result: ProcessResult, onAddRule: (String) -> 
                 }
             }
             // 列表区：LazyColumn 承载条目，视觉沿用 ScreenCard（subBackground + medium 圆角 + hairline 描边）
+            // Tab 大胶囊已显示「解析成功/失败 N」，此处不再重复小字标题
             Column(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                ItemOuterTitle(text = if (tab == 0) "解析成功" else "解析失败")
                 if (rows.isEmpty()) {
                     ScreenCard {
                         Item(onClick = {},
@@ -1794,7 +1809,7 @@ private fun loadRuleEntries(context: Context): List<RuleEntry> {
     }
 
     return groups.values.mapNotNull { items ->
-        val first = items.first() ?: return@mapNotNull null
+        val first = items.firstOrNull() ?: return@mapNotNull null
         val type = first.first.substringBefore("|")
         val value = first.first.substringAfter("|")
         val sms = items.firstOrNull { it.second.isNotBlank() }?.second ?: ""
@@ -1945,6 +1960,8 @@ fun RulesScreen(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = SaltTheme.dimens.padding).height(48.dp)
                     .clip(RoundedCornerShape(50))
                     .background(if (keyword.isNotBlank()) colors.highlight else colors.subBackground)
+                    // 未输入态（subBackground）补描边，浅色/深色下都看得清胶囊边界
+                    .border(1.dp, colors.stroke, RoundedCornerShape(50))
                     .clickable(enabled = keyword.isNotBlank()) {
                         Store.addToSet(context, "ignoreKeywords", keyword.trim())
                         keywords = Store.getSet(context, "ignoreKeywords").toList().sorted()
@@ -2026,12 +2043,13 @@ fun AddressScreen(nav: NavController, context: Context, result: ProcessResult, o
 fun LogScreen(nav: NavController, context: Context) {
     val colors = SaltTheme.colors
     var logs by remember { mutableStateOf(Store.getLogs(context)) }
+    var showClearConfirm by remember { mutableStateOf(false) }
     SubPage(
         title = "运行日志",
         nav = nav,
         actions = {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                // 分享：把全部日志导出为纯文本（含版本/机型/时间），通过系统分享发给开发者定位问题
+                // 分享/清空：图标按钮，风格与右上角的搜索/返回一致（40dp 点击区 + 23dp 图标 + 普通文字色）
                 Box(modifier = Modifier.size(40.dp).clip(RoundedCornerShape(50)).clickable {
                     val text = Store.exportLogsText(context)
                     val intent = Intent(Intent.ACTION_SEND).apply {
@@ -2045,18 +2063,16 @@ fun LogScreen(nav: NavController, context: Context) {
                         Toast.makeText(context, "分享失败：${e.message}", Toast.LENGTH_SHORT).show()
                     }
                 }, contentAlignment = Alignment.Center) {
-                    Text("分享", color = colors.highlight, fontSize = 14.sp)
+                    androidx.compose.material3.Icon(AppIcons.Share, "分享日志", modifier = Modifier.size(23.dp), tint = colors.text)
                 }
-                Spacer(modifier = Modifier.width(8.dp))
-                Box(modifier = Modifier.size(40.dp).clip(RoundedCornerShape(50)).clickable {
-                    Store.clearLogs(context); logs = Store.getLogs(context)
-                }, contentAlignment = Alignment.Center) {
-                    Text("清空", color = colors.highlight, fontSize = 14.sp)
+                Box(modifier = Modifier.size(40.dp).clip(RoundedCornerShape(50)).clickable { showClearConfirm = true },
+                    contentAlignment = Alignment.Center) {
+                    androidx.compose.material3.Icon(AppIcons.Delete, "清空日志", modifier = Modifier.size(23.dp), tint = colors.text)
                 }
             }
         }
     ) {
-        ItemOuterTip(text = "记录输入框聚焦、换行键、滚动与保存等全部操作，仅保存在本机。复现问题后点右上角「分享」把日志发给开发者即可精确定位。")
+        ItemOuterTip(text = "自动记录启动、导航、输入与键盘、取件码解析、通知与短信同步及异常等运行过程；短信与通知正文不写入日志（只记长度），带级别、最多保留最近 300 条，仅存本机。遇到问题时点右上角分享图标导出日志发给开发者，便于精确定位。")
         ItemOuterTitle(text = "日志列表")
         ScreenCard {
             if (logs.isEmpty()) {
@@ -2072,6 +2088,20 @@ fun LogScreen(nav: NavController, context: Context) {
             }
         }
         Spacer(modifier = Modifier.height(24.dp))
+    }
+    if (showClearConfirm) {
+        YesNoDialog(
+            onDismissRequest = { showClearConfirm = false },
+            onConfirm = {
+                Store.clearLogs(context)
+                logs = Store.getLogs(context)
+                showClearConfirm = false
+            },
+            title = "清空全部日志？",
+            content = "清空后无法恢复，建议先点分享图标导出留存。",
+            cancelText = "取消",
+            confirmText = "清空"
+        )
     }
 }
 
@@ -2252,6 +2282,62 @@ object AppIcons {
         }.build()
     }
 
+    /** 分享：Material 风格面性图标（三个节点 + 连线），与搜索/筛选风格统一 */
+    val Share: ImageVector by lazy {
+        ImageVector.Builder("Share", 24.dp, 24.dp, 24f, 24f).apply {
+            path(fill = SolidColor(Color.Black)) {
+                moveTo(18f, 16.08f)
+                curveTo(17.31f, 16.08f, 16.71f, 16.35f, 16.26f, 16.77f)
+                lineTo(8.91f, 12.27f)
+                curveTo(8.96f, 12.02f, 9f, 11.76f, 9f, 11.5f)
+                curveTo(9f, 11.24f, 8.96f, 10.98f, 8.91f, 10.73f)
+                lineTo(16.26f, 6.23f)
+                curveTo(16.71f, 6.65f, 17.31f, 6.92f, 18f, 6.92f)
+                curveTo(19.66f, 6.92f, 21f, 5.58f, 21f, 3.92f)
+                curveTo(21f, 2.26f, 19.66f, 0.92f, 18f, 0.92f)
+                curveTo(16.34f, 0.92f, 15f, 2.26f, 15f, 3.92f)
+                curveTo(15f, 4.18f, 15.04f, 4.44f, 15.09f, 4.69f)
+                lineTo(7.74f, 9.19f)
+                curveTo(7.29f, 8.77f, 6.69f, 8.5f, 6f, 8.5f)
+                curveTo(4.34f, 8.5f, 3f, 9.84f, 3f, 11.5f)
+                curveTo(3f, 13.16f, 4.34f, 14.5f, 6f, 14.5f)
+                curveTo(6.69f, 14.5f, 7.29f, 14.23f, 7.74f, 13.81f)
+                lineTo(15.09f, 18.31f)
+                curveTo(15.04f, 18.56f, 15f, 18.82f, 15f, 19.08f)
+                curveTo(15f, 20.74f, 16.34f, 22.08f, 18f, 22.08f)
+                curveTo(19.66f, 22.08f, 21f, 20.74f, 21f, 19.08f)
+                curveTo(21f, 17.42f, 19.66f, 16.08f, 18f, 16.08f)
+                close()
+            }
+        }.build()
+    }
+
+    /** 删除/清空：Material 风格面性垃圾桶，与搜索/筛选风格统一 */
+    val Delete: ImageVector by lazy {
+        ImageVector.Builder("Delete", 24.dp, 24.dp, 24f, 24f).apply {
+            path(fill = SolidColor(Color.Black)) {
+                moveTo(6f, 19f)
+                curveTo(6f, 20.1f, 6.9f, 21f, 8f, 21f)
+                lineTo(16f, 21f)
+                curveTo(17.1f, 21f, 18f, 20.1f, 18f, 19f)
+                lineTo(18f, 7f)
+                lineTo(6f, 7f)
+                lineTo(6f, 19f)
+                close()
+                moveTo(19f, 4f)
+                lineTo(15.5f, 4f)
+                lineTo(14.5f, 3f)
+                lineTo(9.5f, 3f)
+                lineTo(8.5f, 4f)
+                lineTo(5f, 4f)
+                lineTo(5f, 6f)
+                lineTo(19f, 6f)
+                lineTo(19f, 4f)
+                close()
+            }
+        }.build()
+    }
+
     val Settings: ImageVector by lazy {
         ImageVector.Builder("Settings", 24.dp, 24.dp, 24f, 24f).apply {
             path(fill = SolidColor(Color.Black)) {
@@ -2280,32 +2366,4 @@ object AppIcons {
             }
         }.build()
     }
-}
-
-/* ---------------- 二维码展示对话框 ---------------- */
-private fun showQrDialog(context: Context, content: String, title: String) {
-    val bmp = com.parcel.redesign.util.QrCodeUtil.generateQrBitmap(content, 512)
-    if (bmp == null) {
-        Toast.makeText(context, "二维码生成失败", Toast.LENGTH_SHORT).show()
-        return
-    }
-    val iv = android.widget.ImageView(context).apply {
-        setImageBitmap(bmp)
-        adjustViewBounds = true
-        scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
-    }
-    val pad = (24 * context.resources.displayMetrics.density).toInt()
-    android.app.AlertDialog.Builder(context)
-        .setTitle(title)
-        .setView(iv)
-        .setPositiveButton("保存图片") { _, _ ->
-            try {
-                val file = java.io.File(context.externalCacheDir, "parcel_qr_${System.currentTimeMillis()}.png")
-                java.io.FileOutputStream(file).use { out -> bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out) }
-                Toast.makeText(context, "已保存到 ${file.absolutePath}", Toast.LENGTH_LONG).show()
-            } catch (_: Exception) { Toast.makeText(context, "保存失败", Toast.LENGTH_SHORT).show() }
-        }
-        .setNegativeButton("关闭", null)
-        .show()
-        .window?.setLayout(pad * 8, android.view.WindowManager.LayoutParams.WRAP_CONTENT)
 }
