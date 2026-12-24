@@ -36,6 +36,7 @@
             android:exported="true"
             android:label="Parcel 取件码"
             android:launchMode="singleTop"
+            android:configChanges="uiMode"
             android:windowSoftInputMode="adjustResize"
             android:theme="@style/Theme.Parcel">
             <intent-filter>

@@ -31,8 +31,13 @@ class BootReceiver : BroadcastReceiver() {
                 val pendingBoot = goAsync()
                 kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
                     try {
+                        // IO 线程只读一次数据，同时刷小组件与实况岛；避免主线程同步读短信阻塞开机
+                        val result = com.parcel.redesign.data.Repository.loadProcessResult(context)
+                        WidgetRefresher.refreshFromResult(context, result)
                         if (com.parcel.redesign.util.LiveUpdateManager.isEnabled(context)) {
-                            com.parcel.redesign.util.LiveUpdateManager.syncFromRepository(context)
+                            com.parcel.redesign.util.LiveUpdateManager.syncFromData(
+                                context, result.parcels, com.parcel.redesign.util.LiveUpdateManager.getSortMode(context)
+                            )
                         }
                     } catch (_: Exception) {
                     } finally {
@@ -55,8 +60,6 @@ class BootReceiver : BroadcastReceiver() {
                 pm.setComponentEnabledSetting(cn, 2, 1) // DISABLED, DONT_KILL_APP
                 pm.setComponentEnabledSetting(cn, 1, 1) // ENABLED, DONT_KILL_APP
             } catch (_: Exception) {}
-
-            WidgetRefresher.refreshAll(context)
 
             try {
                 val req = PeriodicWorkRequestBuilder<NotificationListenerHealthWorker>(15, TimeUnit.MINUTES).build()

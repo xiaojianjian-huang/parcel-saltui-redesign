@@ -22,6 +22,7 @@ import com.parcel.redesign.util.ACTION_CUSTOM_SMS_ADDED
 import com.parcel.redesign.util.LegacySmsUtil
 import com.parcel.redesign.util.SmsParser
 import com.parcel.redesign.util.loadCustomRulesToParser
+import com.parcel.redesign.widget.WidgetRefresher
 
 /** 通知监听服务：从第三方 App 通知中提取取件码（移植自原项目） */
 class ParcelNotificationListenerService : NotificationListenerService() {
@@ -124,10 +125,14 @@ class ParcelNotificationListenerService : NotificationListenerService() {
         val now = System.currentTimeMillis()
         LegacyData.addCustomSms(context, SmsModelJson(now.toString(), LegacySmsUtil.CUSTOM_SMS_PREFIX + content, now))
         try {
-            val intent = Intent(ACTION_CUSTOM_SMS_ADDED).setPackage(context.packageName)
-            context.sendBroadcast(intent)
-            // 小部件由广播唤醒两个 Provider 各自刷新；这里补上实时更新通知（岛）的后台同步
-            com.parcel.redesign.util.LiveUpdateManager.syncFromRepository(context)
+            // 后台来件（Activity 可能不在前台）时读一次数据并写入进程内缓存：先缓存再发广播，
+            // 同时刷新小组件与实时更新通知（岛），前台收到广播可直接复用、不再重复读短信
+            val result = com.parcel.redesign.data.Repository.loadProcessResult(context)
+            WidgetRefresher.refreshFromResult(context, result)
+            com.parcel.redesign.util.LiveUpdateManager.syncFromData(
+                context, result.parcels, com.parcel.redesign.util.LiveUpdateManager.getSortMode(context)
+            )
+            context.sendBroadcast(Intent(ACTION_CUSTOM_SMS_ADDED).setPackage(context.packageName))
         } catch (e: Exception) {
             LegacyData.addLog(context, "通知广播失败: ${e.message}")
         }

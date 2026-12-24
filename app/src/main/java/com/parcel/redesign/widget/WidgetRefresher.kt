@@ -32,26 +32,39 @@ object WidgetRefresher {
     /** 一条待取件（含完成所需的短信标识） */
     private data class Item(val address: String, val code: String, val smsId: String, val ts: Long)
 
+    /** 进程内缓存最近一次待取件列表，供纯重绘（深浅色/定时/勾选）复用，避免重复读短信 */
+    @Volatile private var cachedItems: List<Item>? = null
+
     /** 主页数据加载完成后直接推送，避免重复读短信（修复刷新不及时的核心） */
     fun refreshFromResult(context: Context, result: ProcessResult) {
         val items = buildItems(context, result)
+        cachedItems = items
         applyAll(context, items)
     }
 
-    /** 广播/系统/开机/深浅色切换触发：自行加载数据后刷新两种尺寸 */
+    /** 全量读一次短信并更新缓存，返回待取件列表 */
+    private fun loadFreshItems(context: Context): List<Item> =
+        buildItems(context, Repository.loadProcessResult(context)).also { cachedItems = it }
+
+    /** 自行加载数据后刷新两种尺寸（缓存为空或需要强制重读时使用） */
     fun refreshAll(context: Context) {
         try {
-            val result = Repository.loadProcessResult(context)
-            applyAll(context, buildItems(context, result))
+            applyAll(context, loadFreshItems(context))
         } catch (e: Exception) {
             Log.e("WidgetRefresher", "refreshAll: ${e.message}")
         }
     }
 
-    /** Provider onUpdate：按传入的 widget id 与尺寸刷新 */
+    /** 仅用缓存 items 与当前配色重绘，不读短信；缓存为空时回退到全量刷新 */
+    fun redrawCached(context: Context) {
+        val items = cachedItems ?: run { refreshAll(context); return }
+        applyAll(context, items)
+    }
+
+    /** Provider onUpdate：优先复用缓存，避免两个 Provider 各自全量读一遍 */
     fun refresh(context: Context, mgr: AppWidgetManager, appWidgetIds: IntArray, wide: Boolean) {
-        val items = try {
-            buildItems(context, Repository.loadProcessResult(context))
+        val items = cachedItems ?: try {
+            loadFreshItems(context)
         } catch (e: Exception) {
             Log.e("WidgetRefresher", "load: ${e.message}")
             emptyList()
@@ -63,7 +76,8 @@ object WidgetRefresher {
     private fun buildItems(context: Context, result: ProcessResult): List<Item> {
         val sortMode = com.parcel.redesign.util.LiveUpdateManager.getSortMode(context)
         val list = mutableListOf<Item>()
-        result.parcels.forEach { parcel ->
+        // 地址分组顺序与首页一致：未取件优先 + 按名称/按时间，组内同样跟随排序方式
+        Repository.sortParcels(result.parcels, sortMode).forEach { parcel ->
             var pending = parcel.smsDataList.filterNot { it.isCompleted }
             if (pending.isEmpty()) return@forEach
             // 与首页 groups 一致：选「按时间」时组内按时间倒序，否则保持默认（柜号/取件码）顺序
@@ -236,7 +250,15 @@ object WidgetRefresher {
         val sid = intent.getStringExtra(EXTRA_SMS_ID) ?: return
         val ts = intent.getLongExtra(EXTRA_SMS_TS, 0L)
         Repository.toggleCompleted(context, SmsModel(sid, "", ts))
-        refreshAll(context)
+        // 从缓存中移除刚完成的那条并重绘，避免全量读短信；缓存为空时回退全量刷新
+        val cached = cachedItems
+        if (cached != null) {
+            val updated = cached.filterNot { it.smsId == sid && it.ts == ts }
+            cachedItems = updated
+            applyAll(context, updated)
+        } else {
+            refreshAll(context)
+        }
     }
 
     private fun flags() = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE

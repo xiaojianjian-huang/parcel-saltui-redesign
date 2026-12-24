@@ -38,16 +38,21 @@ class SmsSyncService : Service() {
         Thread {
             try { Thread.sleep(1500L) } catch (_: Exception) {}
             try {
-                sendBroadcast(Intent(ACTION_CUSTOM_SMS_ADDED).setPackage(packageName))
-                WidgetRefresher.refreshAll(this)
+                // 只读一次全量数据并写入进程内缓存：先缓存再发广播，保证前台收到广播时缓存已就绪
+                val result = com.parcel.redesign.data.Repository.loadProcessResult(this)
+                WidgetRefresher.refreshFromResult(this, result)
                 // 后台收短信后同步一次实时更新通知（岛），内部已按开关/时段判断，无需等待回前台
-                com.parcel.redesign.util.LiveUpdateManager.syncFromRepository(this)
+                com.parcel.redesign.util.LiveUpdateManager.syncFromData(
+                    this, result.parcels, com.parcel.redesign.util.LiveUpdateManager.getSortMode(this)
+                )
+                sendBroadcast(Intent(ACTION_CUSTOM_SMS_ADDED).setPackage(packageName))
                 LegacyData.addLog(this, "短信同步完成，已刷新小部件")
             } catch (_: Exception) {}
             try { stopForeground(STOP_FOREGROUND_REMOVE) } catch (_: Exception) {}
             stopSelf()
         }.start()
-        return START_STICKY
+        // 被系统回收后无需重启重跑（避免重复同步、重复广播与重复读短信）
+        return START_NOT_STICKY
     }
 
     override fun onBind(intent: Intent?): IBinder? = null

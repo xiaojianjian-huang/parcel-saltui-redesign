@@ -15,7 +15,7 @@ fun loadCustomRulesToParser(context: Context, parser: SmsParser) {
         rules["ignoreKeywords"]?.forEach { parser.addIgnoreKeyword(it) }
     }
     // 以设置页开关为准：关闭后不再优先把「N号柜」识别为取件地址
-    parser.preferLockerAddress = Store.getBool(context, "prefer_locker", true)
+    parser.preferLockerAddress = Store.getBool(context, "prefer_locker", false)
 }
 
 /** 全局广播 action：自定义短信已添加，用于刷新 UI 与小部件 */

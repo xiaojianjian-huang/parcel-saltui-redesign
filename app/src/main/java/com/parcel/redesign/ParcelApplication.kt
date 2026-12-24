@@ -28,8 +28,8 @@ class ParcelApplication : Application() {
                 val night = ctx.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
                 if (night != lastNight) {
                     lastNight = night
-                    // 配置已更新，用当前资源重新解析文字/背景颜色，保证反色同步
-                    WidgetRefresher.refreshAll(ctx.applicationContext)
+                    // 配置已更新，用缓存 items + 当前资源重新解析文字/背景颜色，保证反色同步且不读短信
+                    WidgetRefresher.redrawCached(ctx.applicationContext)
                 }
             }
         }

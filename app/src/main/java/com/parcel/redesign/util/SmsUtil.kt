@@ -4,30 +4,18 @@ import android.content.Context
 import android.provider.Telephony
 import com.parcel.redesign.data.SmsModel
 import java.text.SimpleDateFormat
-import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
 object SmsUtil {
-    /** 读取收件箱短信（需 READ_SMS 权限），daysFilter<=0 表示全部 */
-    fun readSms(context: Context, daysFilter: Int): List<SmsModel> {
+    /** 读取收件箱全部短信（需 READ_SMS 权限） */
+    fun readSms(context: Context): List<SmsModel> {
         val result = mutableListOf<SmsModel>()
-        var selection: String? = null
-        var args: Array<String>? = null
-        if (daysFilter > 0) {
-            val cal = Calendar.getInstance().apply {
-                set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
-                set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
-                add(Calendar.DAY_OF_YEAR, -(daysFilter - 1))
-            }
-            selection = "date >= ?"
-            args = arrayOf(cal.timeInMillis.toString())
-        }
         try {
             val cursor = context.contentResolver.query(
                 // 只读收件箱：取件码短信都在 inbox，避免扫描已发送/草稿等无关短信
                 Telephony.Sms.Inbox.CONTENT_URI,
-                arrayOf("_id", "body", "date"), selection, args, "date DESC"
+                arrayOf("_id", "body", "date"), null, null, "date DESC"
             )
             cursor?.use {
                 if (it.moveToFirst()) {
@@ -40,21 +28,10 @@ object SmsUtil {
                 }
             }
         } catch (e: Exception) {
-            Store_log(context, "读取短信失败: ${e.message}")
+            try { com.parcel.redesign.data.Store.addLog(context, "读取短信失败: ${e.message}") } catch (_: Exception) {}
         }
         return result
     }
-
-    private fun Store_log(context: Context, text: String) {
-        try { com.parcel.redesign.data.Store.addLog(context, text) } catch (_: Exception) {}
-    }
-}
-
-fun isSameDay(a: Long, b: Long): Boolean {
-    val c1 = Calendar.getInstance().apply { timeInMillis = a }
-    val c2 = Calendar.getInstance().apply { timeInMillis = b }
-    return c1.get(Calendar.YEAR) == c2.get(Calendar.YEAR) &&
-            c1.get(Calendar.DAY_OF_YEAR) == c2.get(Calendar.DAY_OF_YEAR)
 }
 
 fun dateToString(ts: Long): String =

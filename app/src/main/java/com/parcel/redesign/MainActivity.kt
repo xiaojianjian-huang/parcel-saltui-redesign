@@ -5,6 +5,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -123,6 +124,9 @@ class MainActivity : ComponentActivity() {
     private var completedIdsSnapshot: Set<String> = emptySet()
     private var hasSmsPermSnapshot = false
     private var loadJob: kotlinx.coroutines.Job? = null
+    /** 已写入 _result 的全量结果版本号，用于判断后台缓存是否更新 */
+    var appliedResultVersion: Long = 0L
+        private set
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -143,13 +147,23 @@ class MainActivity : ComponentActivity() {
     fun loadData() {
         loadJob?.cancel()
         loadJob = lifecycleScope.launch(Dispatchers.IO) {
-            val loaded = Repository.loadProcessResult(applicationContext)
+            val loaded = Repository.loadProcessResultWithVersion(applicationContext)
             withContext(Dispatchers.Main) {
-                _result.value = loaded
+                _result.value = loaded.result
+                appliedResultVersion = loaded.version
                 completedIdsSnapshot = Store.getSet(applicationContext, "completedIds").toSet()
                 hasSmsPermSnapshot = checkSmsPermission(applicationContext)
             }
         }
+    }
+
+    /** 直接复用后台已加载的同源结果，避免前台再全量读一遍短信 */
+    fun applyCachedResult(cached: com.parcel.redesign.data.Repository.CachedResult) {
+        loadJob?.cancel()
+        _result.value = cached.result
+        appliedResultVersion = cached.version
+        completedIdsSnapshot = Store.getSet(applicationContext, "completedIds").toSet()
+        hasSmsPermSnapshot = checkSmsPermission(applicationContext)
     }
 
     override fun onResume() {
@@ -172,6 +186,13 @@ class MainActivity : ComponentActivity() {
             intent.removeExtra("go_add")
         }
     }
+
+    // 声明 configChanges="uiMode" 后切深浅色不重建 Activity（导航栈不丢），
+    // 但需手动重新同步边到边与状态栏图标配色；ParcelApplication 的广播会并行刷新小组件配色。
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        enableEdgeToEdge()
+    }
 }
 
 /* ---------------- 主题：始终跟随系统 ---------------- */
@@ -179,11 +200,11 @@ class MainActivity : ComponentActivity() {
 fun ParcelApp(context: Context, goAddState: MutableState<Boolean> = mutableStateOf(false)) {
     // 所有偏好统一在本层持有并持久化，保证二级页修改后首页立即生效
     var elderMode by remember { mutableStateOf(Store.getBool(context, "elder", false)) }
-    // 兼容旧数据：旧版本默认值为「默认排序」，现统一为「名称顺序」
+    // 初始安装默认「按时间」；兼容旧数据：旧版本「默认排序」仍映射到「名称顺序」，不改动老用户既有设置
     var sortMode by remember {
-        mutableStateOf(Store.getStr(context, "sort", "名称顺序").let { if (it == "默认排序") "名称顺序" else it })
+        mutableStateOf(Store.getStr(context, "sort", "时间倒序").let { if (it == "默认排序") "名称顺序" else it })
     }
-    var cabinet by remember { mutableStateOf(Store.getBool(context, "prefer_locker", true)) }
+    var cabinet by remember { mutableStateOf(Store.getBool(context, "prefer_locker", false)) }
     var slot by remember { mutableStateOf(Store.getBool(context, "show_compartment", true)) }
     // 快件存放时长显示方式：三选一（滞留时长 / 到达时间 / 不显示），兼容旧 show_stay 布尔开关
     var timeDisplay by remember {
@@ -201,7 +222,7 @@ fun ParcelApp(context: Context, goAddState: MutableState<Boolean> = mutableState
         mutableStateOf(saved.split(",").filter { it.isNotBlank() }.toSet())
     }
     var layout by remember { mutableStateOf(Store.getStr(context, "layout", "纵向布局")) }
-    var hide by remember { mutableStateOf(Store.getStr(context, "hide_completed", "从不")) }
+    var hide by remember { mutableStateOf(Store.getStr(context, "hide_completed", "10 分钟后")) }
 
     // 权限请求已提升到 Activity.onCreate（setContent 之前 launch），首帧不再先渲染空首页。
     // 各页面内"开启权限"入口统一走 activity.requestSmsPermission()。
@@ -239,7 +260,13 @@ fun ParcelApp(context: Context, goAddState: MutableState<Boolean> = mutableState
     // 监听「自定义短信已添加」广播（通知监听服务/短信同步服务发出）与页面回到前台，自动刷新列表
     DisposableEffect(Unit) {
         val receiver = object : android.content.BroadcastReceiver() {
-            override fun onReceive(ctx: android.content.Context?, intent: android.content.Intent?) { activity.loadData() }
+            override fun onReceive(ctx: android.content.Context?, intent: android.content.Intent?) {
+                // 后台服务发广播前已把同源结果写入进程内缓存：版本更新则直接复用，避免前台再全量读一遍短信
+                val cached = com.parcel.redesign.data.Repository.lastCached()
+                if (cached != null && cached.version > activity.appliedResultVersion) {
+                    activity.applyCachedResult(cached)
+                }
+            }
         }
         val filter = android.content.IntentFilter(com.parcel.redesign.util.ACTION_CUSTOM_SMS_ADDED)
         try {
@@ -476,8 +503,8 @@ fun HomeScreen(
             }.timeInMillis
         } else 0L
     }
-    // 实时未取件优先：result.parcels 已由 Repository.recalculate 按「num>0 优先 + 地址名次序」排好，
-    // 直接用其顺序——取/恢复取件码后地址即时重排，未取件始终在前。
+    // 实时未取件优先：地址分组顺序由 Repository.sortParcels 按「num>0 优先 + 排序方式」决定，
+    // 取/恢复取件码后地址即时重排，未取件始终在前；排序方式按名称或按时间同时作用于地址分组与组内取件码。
     // 记录「操作前正在看的地址」：点击取/恢复码时写入，待 result 重载后由 effect 决定跟随或切换。
     var focusAddressBefore by remember { mutableStateOf<String?>(null) }
     // 缓存分组结果：仅当数据/筛选/排序/隐藏设置变化时重算，避免重组（含首帧、输入框、弹窗）时反复 map/filter/sort。
@@ -497,8 +524,9 @@ fun HomeScreen(
             if (sortMode == "时间倒序") list = list.sortedByDescending { it.sms.timestamp }
             p.copy(smsDataList = list.toMutableList())
         }.filter { it.smsDataList.isNotEmpty() }
-        // 保持 result.parcels 的天然顺序（未取件优先 + 地址名次序），取/恢复码后立即重排。
-        if (filter == "仅未取件") g.filter { it.num > 0 } else g
+        // 地址分组按排序方式排列（未取件优先 + 按名称/按时间），取/恢复码后立即重排。
+        val sorted = Repository.sortParcels(g, sortMode)
+        if (filter == "仅未取件") sorted.filter { it.num > 0 } else sorted
     }
 
     val pendingAll = result.parcels.sumOf { p -> p.smsDataList.count { !it.isCompleted } }
@@ -598,7 +626,6 @@ fun HomeScreen(
                                     if (pending.isNotEmpty()) {
                                         Repository.markAllCompleted(context, pending)
                                         Toast.makeText(context, "已取 ${pending.size} 件", Toast.LENGTH_SHORT).show()
-                                        com.parcel.redesign.widget.WidgetRefresher.refreshAll(context)
                                         onRefresh()
                                     }
                                 },
@@ -636,7 +663,6 @@ fun HomeScreen(
                                         // 由 effect 决定跟随它到新位置（仍有未取件）或切到下一个有未取件的地址（已取空）。
                                         if (layoutMode == "横向布局") focusAddressBefore = group.address
                                         Repository.toggleCompleted(context, data.sms)
-                                        com.parcel.redesign.widget.WidgetRefresher.refreshAll(context)
                                         onRefresh()
                                     },
                                     onLongClick = {
@@ -802,7 +828,6 @@ fun HomeScreen(
                                         focusAddressBefore = cur?.address
                                         Repository.markAllCompleted(context, pending)
                                         Toast.makeText(context, "已取 ${pending.size} 件", Toast.LENGTH_SHORT).show()
-                                        com.parcel.redesign.widget.WidgetRefresher.refreshAll(context)
                                         onRefresh()
                                     }
                                 },
@@ -1096,7 +1121,7 @@ fun SettingsScreen(
                     }
                 }
                 Item(onClick = { nav.go(Screen.Address) }, text = "自定义显示地址", sub = "重命名地址，合并相同地址的取件码")
-                ItemDropdown(text = "排序方式", value = when (sortMode) { "时间倒序" -> "按时间"; else -> "按名称" }, sub = "首页取件码的排列顺序") {
+                ItemDropdown(text = "排序方式", value = when (sortMode) { "时间倒序" -> "按时间"; else -> "按名称" }, sub = "首页取件码与地址的排列顺序") {
                     // 显示文案改为「按名称/按时间」，存储值仍为「名称顺序/时间倒序」，保证排序逻辑与老数据兼容
                     listOf("按名称" to "名称顺序", "按时间" to "时间倒序").forEach { (label, stored) ->
                         PopupMenuItem(onClick = { onSortModeChange(stored); state.dismiss() }, selected = sortMode == stored, text = label)
@@ -1208,7 +1233,7 @@ fun SettingsScreen(
             ItemOuterTitle(text = "关于")
             ScreenCard {
                 Item(onClick = { nav.go(Screen.Log) }, text = "运行日志", sub = "查看解析与运行记录")
-                Item(onClick = { nav.go(Screen.About) }, text = "项目简介", sub = "自动解析取件短信，聚合取件码与桌面小组件")
+                Item(onClick = { nav.go(Screen.About) }, text = "项目简介", sub = "自动解析聚合取件码，桌面小组件与实时通知")
                 Item(onClick = { openUrl(context, "https://github.com/xiaojianjian-huang/parcel-saltui-redesign") }, text = "开源地址", sub = "github.com/xiaojianjian-huang/parcel-saltui-redesign")
             }
             Spacer(modifier = Modifier.height(24.dp))
@@ -1305,7 +1330,7 @@ fun EcomEntryScreen(
 
 /**
  * 字号体系：对齐 SaltUI（Salt Music APK）现行规范。
- * - main 16sp / sub 12sp / paragraph 16sp(1.5em) / largeTitle 24sp SemiBold；
+ * - main 16sp / sub 12sp / largeTitle 24sp SemiBold；
  * - 移动端标题栏标题 17sp Medium（iOS 用 SemiBold）；
  * - 项目内 baseText(16/20) 与 subText(12/15) 已分别对应 main/sub（老年模式放大），保持不变。
  * 作用：把散落的硬编码字号收敛到统一入口，新增文案优先引用这里。
@@ -1313,7 +1338,6 @@ fun EcomEntryScreen(
 object TypeScale {
     val main = 16.sp
     val sub = 12.sp
-    val paragraph = 16.sp
     val largeTitle = 24.sp
     val titleBar = 17.sp
 }
@@ -1768,7 +1792,6 @@ fun AddScreen(nav: NavController, context: Context, existingAddresses: List<Stri
                 )
             )
             Store.addLog(context, "手动添加取件码: ${editCode.trim()}")
-            com.parcel.redesign.widget.WidgetRefresher.refreshAll(context)
             onSaved()
             nav.back()
             Toast.makeText(context, "已添加取件码", Toast.LENGTH_SHORT).show()
@@ -2400,16 +2423,25 @@ fun AboutScreen(nav: NavController, context: Context) {
         // 与其它页面 ScreenCard 内的输入框/文字左边缘对齐（屏幕边缘 → 32dp）。
         Column(modifier = Modifier.fillMaxWidth().padding(horizontal = SaltTheme.dimens.padding * 2)) {
             Text(
-                "一款本地取件码工具。读取取件短信、自动解析并按地址聚合，结果可编辑；支持自定义规则、第三方通知取件码、桌面小组件与电商取件码直达。",
+                "一款本地取件码工具，基于 shareven/parcel 重构，以 SaltUI 设计语言重新设计界面。自动读取取件短信、解析并按地址聚合，取件码一目了然，结果可直接编辑。",
+                fontSize = TypeScale.main, color = colors.text.copy(alpha = 0.75f), lineHeight = 26.sp
+            )
+            Spacer(modifier = Modifier.height(16.dp))
+            Text("功能一览", fontSize = 13.sp, color = colors.subText)
+            Text(
+                "解析与聚合：短信自动解析、自定义规则与忽略关键词、地址重命名与合并、手动粘贴添加、第三方通知提取取件码。\n" +
+                    "取件与分享：点击标记已取件、长按取件码备注或分享、查看原短信、电商 App 取件码直达。\n" +
+                    "桌面与实况：2×2 / 3×2 桌面小组件、状态栏实况动态（灵动岛）、后台收件实时刷新。\n" +
+                    "统计与备份：本地与 WebDAV 云端备份、历史统计、全年热力图、年度总结与长图分享。",
                 fontSize = TypeScale.main, color = colors.text.copy(alpha = 0.75f), lineHeight = 26.sp
             )
             Spacer(modifier = Modifier.height(16.dp))
             Text(
-                "界面以 SaltUI 设计语言重构，主题跟随系统，支持长辈模式。全部数据仅在本机处理，免费、开源、无广告、不联网，不收集任何个人信息。",
+                "支持主题跟随系统、长辈模式与多种排序/显示方式。全部数据仅在本机处理，免费、开源、无广告、不联网，不收集任何个人信息。",
                 fontSize = TypeScale.main, color = colors.text.copy(alpha = 0.75f), lineHeight = 26.sp
             )
             Spacer(modifier = Modifier.height(16.dp))
-            Text("原项目", fontSize = 13.sp, color = colors.subText)
+            Text("原项目 · 基于其重构（MIT 协议）", fontSize = 13.sp, color = colors.subText)
             Text(
                 "github.com/shareven/parcel",
                 fontSize = TypeScale.main, color = colors.highlight, lineHeight = 22.sp,

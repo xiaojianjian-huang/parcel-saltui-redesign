@@ -4,12 +4,28 @@ import android.content.Context
 import com.parcel.redesign.util.SmsParser
 import com.parcel.redesign.util.SmsUtil
 import java.util.Calendar
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * 数据仓库：把系统短信 + 自定义短信聚合、解析、按地址分组、应用完成态。
  * 移植自原项目 SmsProcessor + ParcelViewModel 的核心逻辑。
  */
 object Repository {
+
+    /** 一次全量加载的结果及其单调递增版本号（供前台判断进程内缓存是否更新） */
+    data class CachedResult(val result: ProcessResult, val version: Long)
+
+    private val versionSeq = AtomicLong(0L)
+    @Volatile private var cached: CachedResult? = null
+
+    /** 进程内最新全量结果（Activity / Service / Receiver / Widget 同进程共享） */
+    fun lastCached(): CachedResult? = cached
+
+    private fun cacheResult(result: ProcessResult): CachedResult {
+        val c = CachedResult(result, versionSeq.incrementAndGet())
+        cached = c
+        return c
+    }
 
     fun buildParser(ctx: Context): SmsParser {
         val p = SmsParser()
@@ -22,24 +38,28 @@ object Repository {
         rules["codeKeyword"]?.forEach { p.addCustomCodeKeyword(it) }
         rules["ignoreKeywords"]?.forEach { p.addIgnoreKeyword(it) }
         // 以设置页开关为准：关闭后不再优先把「N号柜」识别为取件地址
-        p.preferLockerAddress = Store.getBool(ctx, "prefer_locker", true)
+        p.preferLockerAddress = Store.getBool(ctx, "prefer_locker", false)
         return p
     }
 
-    fun loadProcessResult(ctx: Context): ProcessResult {
+    fun loadProcessResult(ctx: Context): ProcessResult = loadProcessResultWithVersion(ctx).result
+
+    /** 全量加载并写入进程内缓存，返回带版本号的结果；调用方可用版本号判断是否需要刷新 */
+    fun loadProcessResultWithVersion(ctx: Context): CachedResult {
         // 始终读取全部短信并缓存到 result；「近 N 天 / 仅未取件」筛选交给首页做纯内存过滤，
         // 这样切换筛选不再重复读短信 + 重新解析（原方案每次筛选都全量重载，是首页卡顿主因）。
-        val system = SmsUtil.readSms(ctx, 0)
+        val system = SmsUtil.readSms(ctx)
         val custom = Store.getCustomSms(ctx).map { SmsModel(it.id, it.body, it.timestamp) }
         val all = system + custom
-        return process(
+        val result = process(
             all,
             buildParser(ctx),
             Store.getSet(ctx, "completedIds").toList(),
             Store.getAddressMappings(ctx),
             Store.getEdits(ctx),
-            preferLocker = Store.getBool(ctx, "prefer_locker", true)
+            preferLocker = Store.getBool(ctx, "prefer_locker", false)
         )
+        return cacheResult(result)
     }
 
     fun process(
@@ -112,7 +132,25 @@ object Repository {
             val num = list.count { !it.isCompleted }
             parcel.copy(smsDataList = list, num = num)
         }
-        return result.sortedWith(compareByDescending<ParcelData> { it.num > 0 }.thenBy { it.address })
+        return sortParcels(result, "名称顺序")
+    }
+
+    /**
+     * 按排序方式排列地址分组：始终「未取件优先」，其次按 sortMode 决定地址次序。
+     * 按名称=地址名次序；按时间=该地址下最新取件码时间倒序。
+     * 首页、小组件、实况岛统一调用，保证三处地址顺序一致且随排序方式即时切换。
+     */
+    fun sortParcels(parcels: List<ParcelData>, sortMode: String): List<ParcelData> {
+        val pendingFirst = compareByDescending<ParcelData> { it.num > 0 }
+        return if (sortMode == "时间倒序") {
+            parcels.sortedWith(
+                pendingFirst
+                    .thenByDescending { p -> p.smsDataList.maxOfOrNull { it.sms.timestamp } ?: 0L }
+                    .thenBy { it.address }
+            )
+        } else {
+            parcels.sortedWith(pendingFirst.thenBy { it.address })
+        }
     }
 
     fun toggleCompleted(ctx: Context, sms: SmsModel) {
@@ -126,11 +164,6 @@ object Repository {
             Store.saveCompleteTime(ctx, key, System.currentTimeMillis())
         }
         Store.saveSet(ctx, "completedIds", set)
-    }
-
-    fun isCompleted(ctx: Context, sms: SmsModel): Boolean {
-        val set = Store.getSet(ctx, "completedIds")
-        return set.contains("${sms.id}_${sms.timestamp}") || set.contains(sms.id)
     }
 
     /** 一键全取：把传入的所有短信标记为已取件（用于地址栏勾选） */

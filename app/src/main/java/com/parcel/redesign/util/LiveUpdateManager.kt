@@ -221,7 +221,7 @@ object LiveUpdateManager {
     }
 
     fun getSortMode(context: Context): String =
-        Store.getStr(context, "sort", "名称顺序").let { if (it == "默认排序") "名称顺序" else it }
+        Store.getStr(context, "sort", "时间倒序").let { if (it == "默认排序") "名称顺序" else it }
 
     /**
      * 按「开关 + 当前时段 + 待取件 + 排序/地址规则」统一重算岛的显示或取消。
@@ -235,7 +235,7 @@ object LiveUpdateManager {
             schedulePeriodAlarms(context)
             return
         }
-        val pending = parcels.flatMap { group ->
+        val pending = Repository.sortParcels(parcels, sortMode).flatMap { group ->
             val notDone = group.smsDataList.filterNot { it.isCompleted }
             if (sortMode == "时间倒序") notDone.sortedByDescending { it.sms.timestamp } else notDone
         }
