@@ -319,28 +319,6 @@ object LiveUpdateManager {
         return if (s <= e) nowMin in s until e else nowMin >= s || nowMin < e
     }
 
-    /** 当前时段的结束时刻（毫秒），精确到分钟 */
-    private fun periodEndMillis(context: Context): Long {
-        val period = getPeriod(context)
-        // 全天：次日 00:00 结束
-        if (period == PERIOD_ALL_DAY) {
-            val cal = java.util.Calendar.getInstance()
-            cal.set(java.util.Calendar.HOUR_OF_DAY, 0)
-            cal.set(java.util.Calendar.MINUTE, 0)
-            cal.set(java.util.Calendar.SECOND, 0)
-            cal.add(java.util.Calendar.DAY_OF_MONTH, 1)
-            return cal.timeInMillis
-        }
-        val endMin = parsePeriodMinutes(period)?.second ?: return System.currentTimeMillis() + 60_000L
-        val cal = java.util.Calendar.getInstance()
-        cal.set(java.util.Calendar.HOUR_OF_DAY, endMin / 60)
-        cal.set(java.util.Calendar.MINUTE, endMin % 60)
-        cal.set(java.util.Calendar.SECOND, 0)
-        // 结束时刻已过（含跨天时段当前已过午夜）：顺延到次日
-        if (cal.timeInMillis <= System.currentTimeMillis()) cal.add(java.util.Calendar.DAY_OF_MONTH, 1)
-        return cal.timeInMillis
-    }
-
     /** 解析时段为「当天分钟数」对，如 08:30-18:00 → (510, 1080) */
     private fun parsePeriodMinutes(period: String): Pair<Int, Int>? {
         val m = Regex("^(\\d{1,2}):(\\d{2})-(\\d{1,2}):(\\d{2})$").matchEntire(period) ?: return null
@@ -348,15 +326,6 @@ object LiveUpdateManager {
         val eh = m.groupValues[3].toInt(); val em = m.groupValues[4].toInt()
         if (sh !in 0..23 || sm !in 0..59 || eh !in 0..23 || em !in 0..59) return null
         return (sh * 60 + sm) to (eh * 60 + em)
-    }
-
-    /** 解析时段为 (起始小时, 起始分钟, 结束小时, 结束分钟)，供 UI 回填选择器；解析失败返回 null */
-    fun parsePeriodParts(period: String): IntArray? {
-        val m = Regex("^(\\d{1,2}):(\\d{2})-(\\d{1,2}):(\\d{2})$").matchEntire(period) ?: return null
-        return intArrayOf(
-            m.groupValues[1].toInt(), m.groupValues[2].toInt(),
-            m.groupValues[3].toInt(), m.groupValues[4].toInt()
-        )
     }
 
     /** 由时/分组装时段字符串 HH:mm-HH:mm */

@@ -23,6 +23,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.moriafly.salt.ui.*
@@ -187,13 +188,11 @@ fun NotificationScreen(nav: NavController, context: Context) {
             Item(onClick = {}, text = "允许自启动与后台运行", sub = "在系统设置中允许本应用自启动、关联启动")
             Item(onClick = {}, text = "刷新授权状态", sub = "点击重新检测通知读取与电池状态")
         }
-        // 刷新按钮单独放置：严格按 SaltUI ButtonDefaults 胶囊圆角（CircleShape）+ Regular 档 48dp 高；字号/配色不变
+        // 刷新按钮：按官方 Subtle 样式对齐（保留浅灰底 subBackground、48dp 胶囊、15sp 字号，去 1dp 描边、字由蓝改深色）
         Box(
             modifier = Modifier.fillMaxWidth().padding(horizontal = SaltTheme.dimens.padding, vertical = 12.dp)
                 .height(48.dp)
                 .clip(androidx.compose.foundation.shape.RoundedCornerShape(50)).background(colors.subBackground)
-                // 次按钮态补描边，浅色/深色下都看得清胶囊边界
-                .border(1.dp, colors.stroke, androidx.compose.foundation.shape.RoundedCornerShape(50))
                 .clickable {
                     refreshAccess()
                     val grantState = if (accessGranted) "通知读取已授权" else "通知读取未授权"
@@ -202,7 +201,7 @@ fun NotificationScreen(nav: NavController, context: Context) {
                 },
             contentAlignment = Alignment.Center
         ) {
-            Text("重新检测权限状态", color = colors.highlight, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+            Text("重新检测权限状态", color = colors.text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
         }
         Spacer(modifier = Modifier.height(24.dp))
     }
@@ -220,9 +219,10 @@ private fun SaltInputLine(
     val focusManager = LocalFocusManager.current
     Box(modifier = Modifier.fillMaxWidth()
         .padding(horizontal = SaltTheme.dimens.padding)
+        // 对齐 SaltUI 官方 RoundedColumn：subBackground 色差 + Dp.Hairline 极细边框 + medium 圆角。
         .clip(SaltTheme.shapes.medium)
-        // 对齐 SaltUI：不铺半透明 subBackground（避免嵌套卡片双层叠加发虚/丢失），1dp stroke 边框勾出输入区。
-        .border(1.dp, SaltTheme.colors.stroke, SaltTheme.shapes.medium)
+        .background(SaltTheme.colors.subBackground)
+        .border(Dp.Hairline, SaltTheme.colors.stroke, SaltTheme.shapes.medium)
         .alpha(if (enabled) 1f else 0.5f)) {
         ItemEdit(
             text = value,

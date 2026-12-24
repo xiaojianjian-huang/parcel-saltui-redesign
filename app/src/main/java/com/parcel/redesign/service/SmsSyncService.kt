@@ -40,6 +40,8 @@ class SmsSyncService : Service() {
             try {
                 sendBroadcast(Intent(ACTION_CUSTOM_SMS_ADDED).setPackage(packageName))
                 WidgetRefresher.refreshAll(this)
+                // 后台收短信后同步一次实时更新通知（岛），内部已按开关/时段判断，无需等待回前台
+                com.parcel.redesign.util.LiveUpdateManager.syncFromRepository(this)
                 LegacyData.addLog(this, "短信同步完成，已刷新小部件")
             } catch (_: Exception) {}
             try { stopForeground(STOP_FOREGROUND_REMOVE) } catch (_: Exception) {}

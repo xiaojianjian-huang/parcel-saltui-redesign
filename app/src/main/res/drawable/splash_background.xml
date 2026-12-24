@@ -5,5 +5,5 @@
     <item android:drawable="@color/splash_bg" />
     <item
         android:gravity="center"
-        android:drawable="@drawable/ic_launcher_foreground_hara" />
+        android:drawable="@drawable/splash_logo_68" />
 </layer-list>

@@ -34,7 +34,7 @@ object WidgetRefresher {
 
     /** 主页数据加载完成后直接推送，避免重复读短信（修复刷新不及时的核心） */
     fun refreshFromResult(context: Context, result: ProcessResult) {
-        val items = buildItems(result)
+        val items = buildItems(context, result)
         applyAll(context, items)
     }
 
@@ -42,7 +42,7 @@ object WidgetRefresher {
     fun refreshAll(context: Context) {
         try {
             val result = Repository.loadProcessResult(context)
-            applyAll(context, buildItems(result))
+            applyAll(context, buildItems(context, result))
         } catch (e: Exception) {
             Log.e("WidgetRefresher", "refreshAll: ${e.message}")
         }
@@ -51,7 +51,7 @@ object WidgetRefresher {
     /** Provider onUpdate：按传入的 widget id 与尺寸刷新 */
     fun refresh(context: Context, mgr: AppWidgetManager, appWidgetIds: IntArray, wide: Boolean) {
         val items = try {
-            buildItems(Repository.loadProcessResult(context))
+            buildItems(context, Repository.loadProcessResult(context))
         } catch (e: Exception) {
             Log.e("WidgetRefresher", "load: ${e.message}")
             emptyList()
@@ -59,12 +59,15 @@ object WidgetRefresher {
         appWidgetIds.forEach { id -> populate(context, mgr, id, wide, items) }
     }
 
-    /** 把主页同源数据整理为待取件列表（按地址分组顺序） */
-    private fun buildItems(result: ProcessResult): List<Item> {
+    /** 把主页同源数据整理为待取件列表：地址分组顺序与组内取件码顺序均跟随主页排序设置 */
+    private fun buildItems(context: Context, result: ProcessResult): List<Item> {
+        val sortMode = com.parcel.redesign.util.LiveUpdateManager.getSortMode(context)
         val list = mutableListOf<Item>()
         result.parcels.forEach { parcel ->
-            val pending = parcel.smsDataList.filterNot { it.isCompleted }
+            var pending = parcel.smsDataList.filterNot { it.isCompleted }
             if (pending.isEmpty()) return@forEach
+            // 与首页 groups 一致：选「按时间」时组内按时间倒序，否则保持默认（柜号/取件码）顺序
+            if (sortMode == "时间倒序") pending = pending.sortedByDescending { it.sms.timestamp }
             val address = parcel.address.trim()
             pending.forEach { d -> list.add(Item(address, d.code, d.sms.id, d.sms.timestamp)) }
         }
@@ -118,17 +121,19 @@ object WidgetRefresher {
         val addrPx = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 12f, dm).toInt()
         val codePx = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 16f * scale, dm).toInt()
 
+        val numSpan = SpannableStringBuilder()
         val span = SpannableStringBuilder()
-        fun appendStyled(text: String, color: Int, sizePx: Int) {
-            val start = span.length
-            span.append(text)
-            span.setSpan(ForegroundColorSpan(color), start, span.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            span.setSpan(AbsoluteSizeSpan(sizePx), start, span.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        fun appendStyled(sb: SpannableStringBuilder, text: String, color: Int, sizePx: Int) {
+            val start = sb.length
+            sb.append(text)
+            sb.setSpan(ForegroundColorSpan(color), start, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            sb.setSpan(AbsoluteSizeSpan(sizePx), start, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
 
-        // 数量行始终保留（空态时为「0 件待取」）
-        appendStyled(items.size.toString(), p.accent, numPx)
-        appendStyled(" 件待取", p.sub, unitPx)
+        // 数量行始终保留（空态时为「0 件待取」），单独渲染，与明细间距由布局 3dp 控制
+        appendStyled(numSpan, items.size.toString(), p.accent, numPx)
+        appendStyled(numSpan, " 件待取", p.sub, unitPx)
+        views.setTextViewText(R.id.widget_num_line, numSpan)
 
         if (items.isEmpty()) {
             // 空态：数量行保留，提示语在剩余空间居中
@@ -136,16 +141,20 @@ object WidgetRefresher {
             views.setTextColor(R.id.empty_2x2, p.sub)
         } else {
             views.setViewVisibility(R.id.empty_2x2, View.GONE)
-            // 地址与取件码：相同地址只显示一次，段内换行间距由 lineSpacingExtra 统一控制
+            // 地址与取件码：相同地址只显示一次，明细内换行间距由 lineSpacingExtra=2dp 统一控制；
+            // 首行（第一个地址）前不额外加换行，间距交给数量行与明细之间的 3dp
             var lastAddress: String? = null
+            var firstLine = true
             items.forEach { item ->
                 if (item.address != lastAddress) {
-                    span.append("\n")
-                    appendStyled(item.address, p.sub, addrPx)
+                    if (!firstLine) span.append("\n")
+                    appendStyled(span, item.address, p.sub, addrPx)
                     lastAddress = item.address
+                    firstLine = false
                 }
                 span.append("\n")
-                appendStyled(formatCode(item.code), p.code, codePx)
+                appendStyled(span, formatCode(item.code), p.code, codePx)
+                firstLine = false
             }
         }
         views.setTextViewText(R.id.widget_content_all, span)

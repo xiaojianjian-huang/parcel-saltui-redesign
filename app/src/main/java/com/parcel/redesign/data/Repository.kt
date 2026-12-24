@@ -112,7 +112,6 @@ object Repository {
             val num = list.count { !it.isCompleted }
             parcel.copy(smsDataList = list, num = num)
         }
-        val timeSort = false // 排序由 UI 层按设置处理
         return result.sortedWith(compareByDescending<ParcelData> { it.num > 0 }.thenBy { it.address })
     }
 

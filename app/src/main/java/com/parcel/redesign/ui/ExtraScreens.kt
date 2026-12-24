@@ -23,6 +23,7 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -35,7 +36,6 @@ import com.parcel.redesign.NavController
 import com.parcel.redesign.ClipboardPasteDialog
 import com.parcel.redesign.ImeAwareInputDialog
 import com.parcel.redesign.readClipboardText
-import com.parcel.redesign.util.UiLog
 import com.parcel.redesign.LabeledEdit
 import com.parcel.redesign.LocalPageScrollState
 import com.parcel.redesign.SingleLineItemEdit
@@ -86,9 +86,10 @@ fun AddressEditField(
         // 内容起点与其它字段左右对齐；下拉箭头叠加在右侧并让出 40.dp 空间。
         Box(modifier = Modifier.fillMaxWidth()
             .padding(horizontal = SaltTheme.dimens.padding)
+            // 对齐 SaltUI 官方 RoundedColumn：subBackground 色差 + Dp.Hairline 极细边框 + medium 圆角。
             .clip(SaltTheme.shapes.medium)
-            // 对齐 SaltUI：不铺半透明 subBackground（避免嵌套卡片双层叠加发虚/丢失），1dp stroke 边框勾出输入区。
-            .border(1.dp, SaltTheme.colors.stroke, SaltTheme.shapes.medium)) {
+            .background(SaltTheme.colors.subBackground)
+            .border(Dp.Hairline, SaltTheme.colors.stroke, SaltTheme.shapes.medium)) {
             SingleLineItemEdit(
                 text = text,
                 onChange = onChange,
@@ -100,21 +101,18 @@ fun AddressEditField(
                     .onGloballyPositioned { fieldBottomPx = it.boundsInWindow().bottom }
                     .onFocusChanged { state ->
                         isFocusedNow = state.isFocused
-                        UiLog.d("focus/$logTag", "isFocused=${state.isFocused} ime=${imeBottomPx.value} fieldBottom=${fieldBottomPx.toInt()}")
                         if (state.isFocused) {
                             // 聚焦瞬间键盘是否已弹起：
                             // - 未弹起 = 首次点击 → 等键盘弹起后手动补偿到 24dp；
                             // - 已弹起 = 换行切换下一项 → 焦点 bringIntoView 已由 LocalBringIntoViewSpec
                             //   一步滚到 24dp，此处若再补偿就会出现「先贴键盘再移开」两段动画，故跳过。
                             val keyboardAlreadyUp = imeBottomPx.value > 0
-                            UiLog.d("focus/$logTag", "keyboardAlreadyUp=$keyboardAlreadyUp -> ${if (keyboardAlreadyUp) "跳过补偿(交给spec)" else "400ms后补偿"}")
                             if (!keyboardAlreadyUp) {
                                 scope.launch {
                                     delay(400)
                                     // 竞态修复：400ms 内若焦点已切走，不能再补偿旧输入框，
                                     // 否则会把页面错误地拉回，表现为「页面自己往上跳」。
                                     if (!isFocusedNow) {
-                                        UiLog.d("focus/$logTag", "补偿取消：等待期间已失焦")
                                         return@launch
                                     }
                                     val scroll = pageScroll ?: return@launch
@@ -123,7 +121,6 @@ fun AddressEditField(
                                     val gap = viewportBottom - fieldBottomPx
                                     val targetPx = with(density) { 24.dp.toPx() }
                                     val delta = targetPx - gap
-                                    UiLog.d("focus/$logTag", "补偿测量 winH=${windowInfo.containerSize.height} ime=$imePx fieldBottom=${fieldBottomPx.toInt()} gap=${gap.toInt()} target=${targetPx.toInt()} delta=${delta.toInt()}")
                                     if (gap < targetPx) scroll.dispatchRawDelta(targetPx - gap)
                                 }
                             }
@@ -250,7 +247,6 @@ fun AddRuleScreen(
 
     // 保存动作：右上角「添加/保存」按钮 与 末项键盘「完成」键共用同一逻辑
     val doSave: () -> Unit = {
-        UiLog.d("action/Rule", "doSave 触发 canAdd=$canAdd isEdit=$isEdit sms=${sms.length}字")
         if (canAdd) {
             if (isEdit) {
                 // 编辑模式：按短信原文整组删除旧规则（一次添加生成的多条一起移除），
@@ -302,15 +298,14 @@ fun AddRuleScreen(
     val compartmentFocus = remember { FocusRequester() }
     val ignoreFocus = remember { FocusRequester() }
     val closeKeyboard = { focusManager.clearFocus() }
-    UiLog.d("nav", "进入 ${if (isEdit) "编辑规则" else "添加规则"}")
 
     SubPage(if (isEdit) "编辑规则" else "添加规则", nav, actions = {
+        // 高度与胶囊大小保持不变（对齐左侧 40dp 返回键）；仅按官方 Filled 按钮对齐配色、去掉 1dp 描边：
+        // 可用态 highlight + onHighlight，禁用态 subBackground + subText*0.55，均无描边。
         androidx.compose.foundation.layout.Box(
             modifier = Modifier
                 .clip(androidx.compose.foundation.shape.RoundedCornerShape(50))
                 .background(if (canAdd) SaltTheme.colors.highlight else SaltTheme.colors.subBackground)
-                // 次按钮态补描边，浅色/深色下都看得清胶囊边界
-                .border(1.dp, SaltTheme.colors.stroke, androidx.compose.foundation.shape.RoundedCornerShape(50))
                 .clickable { doSave() }
                 .padding(horizontal = 20.dp, vertical = 8.dp),
             contentAlignment = androidx.compose.ui.Alignment.Center
@@ -318,7 +313,8 @@ fun AddRuleScreen(
             Text(
                 if (isEdit) "保存" else "添加",
                 style = SaltTheme.textStyles.main,
-                color = if (canAdd) androidx.compose.ui.graphics.Color.White else SaltTheme.colors.subText
+                color = if (canAdd) SaltTheme.colors.onHighlight
+                else SaltTheme.colors.subText.copy(alpha = SaltTheme.colors.subText.alpha * 0.55f)
             )
         }
     }) {
@@ -333,25 +329,25 @@ fun AddRuleScreen(
                 text = sms,
                 onChange = { sms = it },
                 hint = "粘贴短信，如【菜鸟驿站】您的包裹已到3号快递柜，取件码 5-3-8021，请及时取件。",
-                focusRequester = smsFocus, onNewline = { UiLog.d("action/Rule", "短信原文换行=收键盘看解析"); closeKeyboard() },
+                focusRequester = smsFocus, onNewline = { closeKeyboard() },
                 singleLine = false, logTag = "规则-短信原文"
             )
         }
         ItemOuterTitle(text = "规则内容（选填）" + if (isEdit && displayName.isNotBlank()) " · $displayName" else "")
         ScreenCard {
             LabeledEdit(label = "取件码", text = code, onChange = { code = it }, hint = "如 5-3-8021",
-                focusRequester = codeFocus, onNewline = { UiLog.d("action/Rule", "取件码换行=下一项(关键词)"); codeKeywordFocus.requestFocus() })
+                focusRequester = codeFocus, onNewline = { codeKeywordFocus.requestFocus() })
             LabeledEdit(label = "取件码关键词", text = codeKeyword, onChange = { codeKeyword = it }, hint = "取件码前缀关键词",
-                focusRequester = codeKeywordFocus, onNewline = { UiLog.d("action/Rule", "关键词换行=下一项(地址)"); addressFocus.requestFocus() })
+                focusRequester = codeKeywordFocus, onNewline = { addressFocus.requestFocus() })
             AddressEditField(context = context, text = address, onChange = { address = it }, hint = "如 3号快递柜", existingAddresses = existingAddresses,
-                focusRequester = addressFocus, onNewline = { UiLog.d("action/Rule", "地址换行=下一项(柜机号)"); lockerFocus.requestFocus() },
+                focusRequester = addressFocus, onNewline = { lockerFocus.requestFocus() },
                 logTag = "规则-地址")
             LabeledEdit(label = "柜机号", text = locker, onChange = { locker = it }, hint = "选填",
-                focusRequester = lockerFocus, onNewline = { UiLog.d("action/Rule", "柜机号换行=下一项(格口)"); compartmentFocus.requestFocus() })
+                focusRequester = lockerFocus, onNewline = { compartmentFocus.requestFocus() })
             LabeledEdit(label = "格口", text = compartment, onChange = { compartment = it }, hint = "选填",
-                focusRequester = compartmentFocus, onNewline = { UiLog.d("action/Rule", "格口换行=下一项(忽略关键词)"); ignoreFocus.requestFocus() })
+                focusRequester = compartmentFocus, onNewline = { ignoreFocus.requestFocus() })
             LabeledEdit(label = "忽略关键词", text = ignore, onChange = { ignore = it }, hint = "忽略关键词",
-                focusRequester = ignoreFocus, onNewline = { UiLog.d("action/Rule", "忽略关键词换行=收键盘+保存"); closeKeyboard(); doSave() })
+                focusRequester = ignoreFocus, onNewline = { closeKeyboard(); doSave() })
         }
         Spacer(modifier = Modifier.height(16.dp))
     }

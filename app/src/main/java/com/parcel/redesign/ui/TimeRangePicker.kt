@@ -4,18 +4,15 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
@@ -24,29 +21,24 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.moriafly.salt.ui.Button
 import com.moriafly.salt.ui.SaltTheme
 import com.moriafly.salt.ui.UnstableSaltUiApi
-import com.moriafly.salt.ui.dialog.BottomSheetDialog
-import com.moriafly.salt.ui.dialog.BottomSheetDialogProperties
-import com.moriafly.salt.ui.dialog.NavigationBarProperties
+import com.moriafly.salt.ui.sheet.Sheet
 import kotlin.math.roundToInt
 
 /**
- * 自定义显示时段选择器。
- *
- * 组件全部取自 SaltUI 3.1.0 官方实现：
- * - 弹窗：com.moriafly.salt.ui.dialog.BottomSheetDialog（贴底、深色 sheet、拖拽关闭）；
+ * 自定义显示时段选择器，全部采用 SaltUI 3.1.0 官方组件：
+ * - 弹窗：com.moriafly.salt.ui.sheet.Sheet（自带抓手、标题栏、关闭按钮、圆角与自适应展示模式）；
+ * - 底部保存：com.moriafly.salt.ui.Button（官方胶囊、48dp、16sp、Filled 主色）；
  * - 滑条：官方 Slider.kt 中的 RangeSlider（已本地化到同包，24 小时双端拖动）。
  *
- * 视觉规范（与全 App 一致）：
- * - 字号两档：16sp（主文本：标题/数值/保存按钮）+ 12sp（副文本：说明/标签/刻度/快捷项），
- *   与设置页 Item 的 text(16sp)/sub(12sp) 完全对齐；
- * - 卡片为 subBackground 底色 + hairline 描边 + medium 圆角（与输入框一致）。
+ * 注意：Sheet 需常驻组合以播完退出动画，故用 visible 参数而非条件包裹。
  *
+ * @param visible 是否显示
  * @param initialPeriod 初始时段 HH:mm-HH:mm
  * @param shortcuts 快捷时段
  * @param onDismiss 取消
@@ -55,6 +47,7 @@ import kotlin.math.roundToInt
 @OptIn(UnstableSaltUiApi::class)
 @Composable
 fun TimeRangePicker(
+    visible: Boolean,
     initialPeriod: String,
     shortcuts: List<String> = listOf("08:00-18:00", "09:00-21:00", "18:00-23:00"),
     onDismiss: () -> Unit,
@@ -67,47 +60,40 @@ fun TimeRangePicker(
     var startMin by remember(initialPeriod) { mutableIntStateOf(initial.first) }
     var endMin by remember(initialPeriod) { mutableIntStateOf(initial.second) }
 
-    BottomSheetDialog(
+    // 每次打开时按当前时段重置，避免上次未保存的拖动值残留
+    LaunchedEffect(visible) {
+        if (visible) {
+            startMin = initial.first
+            endMin = initial.second
+        }
+    }
+
+    Sheet(
+        visible = visible,
         onDismissRequest = onDismiss,
-        properties = BottomSheetDialogProperties(
-            dismissWithAnimation = true,
-            enableEdgeToEdge = true,
-            navigationBarProperties = NavigationBarProperties(color = colors.popup)
-        )
+        title = "自定义显示时段",
+        actions = {
+            Button(
+                onClick = { onConfirm(formatPeriod(startMin, endMin)) },
+                text = "保存",
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
     ) {
-        // 顶部圆角对齐备注弹窗（官方 dialog 圆角 ≈ 28dp）；背景铺满含底部手势区，实现沉浸小白条
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
-                .background(colors.popup)
-                .navigationBarsPadding()
-                .padding(horizontal = SaltTheme.dimens.padding, vertical = 16.dp)
+                .padding(contentPadding)
+                .padding(horizontal = SaltTheme.dimens.padding)
         ) {
-            // 顶部小抓手
-            Box(
-                modifier = Modifier
-                    .width(36.dp).height(4.dp)
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(colors.subText.copy(alpha = 0.35f))
-                    .align(Alignment.CenterHorizontally)
-            )
-            Spacer(modifier = Modifier.height(12.dp))
-
-            Text(
-                "自定义显示时段", color = colors.text,
-                fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center
-            )
-            Spacer(modifier = Modifier.height(4.dp))
             Text(
                 "拖动两端滑块选择每日显示时段", color = colors.subText, fontSize = 12.sp,
-                modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center
+                modifier = Modifier.fillMaxWidth()
             )
             Spacer(modifier = Modifier.height(SaltTheme.dimens.subPadding))
 
             // 时段卡片（色差输入框方案）
-            Box(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(SaltTheme.shapes.medium)
@@ -115,34 +101,34 @@ fun TimeRangePicker(
                     .border(Dp.Hairline, colors.stroke, SaltTheme.shapes.medium)
                     .padding(horizontal = 16.dp, vertical = 14.dp)
             ) {
-                Column {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("显示时段", color = colors.subText, fontSize = 12.sp)
-                        Text(
-                            "${fmtTime(startMin)} — ${fmtTime(endMin)}",
-                            color = colors.highlight, fontSize = 16.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(10.dp))
-                    RangeSlider(
-                        value = startMin.toFloat()..endMin.toFloat(),
-                        onValueChange = { range ->
-                            startMin = range.start.roundToInt()
-                            endMin = range.endInclusive.roundToInt()
-                        },
-                        valueRange = 0f..1439f,
-                        modifier = Modifier.fillMaxWidth()
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("显示时段", color = colors.subText, fontSize = 12.sp)
+                    Text(
+                        formatPeriod(startMin, endMin),
+                        color = colors.highlight, fontSize = 16.sp,
+                        fontWeight = FontWeight.SemiBold
                     )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        listOf("0:00", "6:00", "12:00", "18:00", "24:00").forEach {
-                            Text(it, color = colors.subText, fontSize = 12.sp)
-                        }
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+                // 每格 30 分钟：48 段（steps=47），刻度 0/30/60/.../1440，滑动一格即调整半小时
+                RangeSlider(
+                    value = startMin.toFloat()..endMin.toFloat(),
+                    onValueChange = { range ->
+                        startMin = (range.start / 30f).roundToInt() * 30
+                        endMin = (range.endInclusive / 30f).roundToInt() * 30
+                    },
+                    valueRange = 0f..1440f,
+                    steps = 47,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    listOf("0:00", "6:00", "12:00", "18:00", "24:00").forEach {
+                        Text(it, color = colors.subText, fontSize = 12.sp)
                     }
                 }
             }
@@ -150,36 +136,26 @@ fun TimeRangePicker(
             Spacer(modifier = Modifier.height(SaltTheme.dimens.subPadding))
             Text("快捷时段", color = colors.subText, fontSize = 12.sp,
                 modifier = Modifier.padding(bottom = 8.dp))
+            // 快捷时段：官方胶囊（CircleShape + Dp.Hairline）+ 选中态高亮（点选后能看出当前选了哪个）
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 shortcuts.forEach { period ->
                     val p = parsePeriod(period)
-                    Box(
+                    val selected = startMin == p.first && endMin == p.second
+                    Column(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(14.dp))
-                            .border(Dp.Hairline, colors.stroke, RoundedCornerShape(14.dp))
-                            .background(colors.subBackground)
+                            .clip(androidx.compose.foundation.shape.CircleShape)
+                            .background(if (selected) colors.highlight else colors.subBackground)
+                            .border(Dp.Hairline, colors.stroke, androidx.compose.foundation.shape.CircleShape)
                             .clickable {
                                 startMin = p.first
                                 endMin = p.second
                             }
-                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        Text(period, color = colors.subText, fontSize = 12.sp)
+                        Text(period, color = if (selected) colors.onHighlight else colors.subText, fontSize = 12.sp)
                     }
                 }
-            }
-
-            Spacer(modifier = Modifier.height(18.dp))
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(46.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(colors.highlight)
-                    .clickable { onConfirm(formatPeriod(startMin, endMin)) },
-                contentAlignment = Alignment.Center
-            ) {
-                Text("保存", color = colors.onHighlight, fontSize = 16.sp)
             }
         }
     }
@@ -195,8 +171,6 @@ private fun parsePeriod(period: String): Pair<Int, Int> {
         s to e
     } else 510 to 1080 // 08:30-18:00
 }
-
-private fun fmtTime(min: Int): String = "%02d:%02d".format(min / 60, min % 60)
 
 private fun formatPeriod(start: Int, end: Int): String =
     "%02d:%02d-%02d:%02d".format(start / 60, start % 60, end / 60, end % 60)

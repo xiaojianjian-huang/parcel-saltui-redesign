@@ -9,7 +9,6 @@ import android.content.res.Configuration
 import android.os.Build
 import android.util.Log
 import com.parcel.redesign.widget.WidgetRefresher
-import com.parcel.redesign.util.UiLog
 
 /**
  * 监听系统配置变化（尤其是深浅色切换）。
@@ -23,8 +22,6 @@ class ParcelApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        UiLog.init(this)
-        UiLog.d("app", "Parcel 启动 versionCode=${try { packageManager.getPackageInfo(packageName, 0).versionCode } catch (_: Exception) { -1 }}")
         lastNight = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(ctx: Context, intent: Intent) {

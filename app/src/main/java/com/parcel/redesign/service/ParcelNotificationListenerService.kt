@@ -126,6 +126,8 @@ class ParcelNotificationListenerService : NotificationListenerService() {
         try {
             val intent = Intent(ACTION_CUSTOM_SMS_ADDED).setPackage(context.packageName)
             context.sendBroadcast(intent)
+            // 小部件由广播唤醒两个 Provider 各自刷新；这里补上实时更新通知（岛）的后台同步
+            com.parcel.redesign.util.LiveUpdateManager.syncFromRepository(context)
         } catch (e: Exception) {
             LegacyData.addLog(context, "通知广播失败: ${e.message}")
         }

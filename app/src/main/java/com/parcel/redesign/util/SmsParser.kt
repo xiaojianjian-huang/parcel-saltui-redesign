@@ -38,7 +38,7 @@ class SmsParser {
         for (pattern in customCodePatterns) {
             val m = pattern.matcher(sms)
             if (m.find()) {
-                foundCode = m.group(1)?.toString() ?: ""
+                foundCode = m.group(1) ?: ""
                 break
             }
         }
@@ -60,7 +60,7 @@ class SmsParser {
             val em: Matcher = explicitAddressPattern.matcher(sms)
             var explicitLongest = ""
             while (em.find()) {
-                val cur = em.group(1)?.toString() ?: ""
+                val cur = em.group(1) ?: ""
                 if (cur.length > explicitLongest.length) explicitLongest = cur
             }
             if (explicitLongest.length >= 2) foundAddress = explicitLongest
@@ -71,7 +71,7 @@ class SmsParser {
             val am: Matcher = addressPattern.matcher(sms)
             var longest = ""
             while (am.find()) {
-                val cur = am.group(2)?.toString() ?: ""
+                val cur = am.group(2) ?: ""
                 if (cur.length > longest.length) longest = cur
             }
             // 有效地址需含中文且至少两个字，避免把纯数字柜号当成地址
@@ -159,12 +159,6 @@ class SmsParser {
         ))
     }
     fun addIgnoreKeyword(k: String) { if (k.isNotBlank() && !ignoreKeywords.contains(k)) ignoreKeywords.add(k) }
-    fun removeIgnoreKeyword(k: String) { ignoreKeywords.remove(k) }
-    fun getIgnoreKeywords(): List<String> = ignoreKeywords.toList()
-    fun clearAll() {
-        customAddressPatterns.clear(); customCodePatterns.clear()
-        customCodeKeywordPatterns.clear(); ignoreKeywords.clear()
-    }
     companion object {
         val lockerPattern: Pattern =
             Pattern.compile("""(?i)([0-9]+|[零〇一二两三四五六七八九十百]+)号(?:柜|快递柜|丰巢柜|蜂巢柜|熊猫柜|兔喜快递柜)""")

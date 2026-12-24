@@ -67,17 +67,6 @@ object Store {
         saveStr(ctx, "custom_sms", arr.toString())
     }
 
-    fun removeCustomSms(ctx: Context, id: String) {
-        val list = getCustomSms(ctx).filterNot { it.id == id }
-        val arr = JSONArray()
-        list.forEach {
-            arr.put(JSONObject().apply {
-                put("id", it.id); put("body", it.body); put("timestamp", it.timestamp)
-            })
-        }
-        saveStr(ctx, "custom_sms", arr.toString())
-    }
-
     // ---------- 地址归类映射（JSON） ----------
     fun getAddressMappings(ctx: Context): Map<String, String> {
         val raw = getStr(ctx, "address_mappings", "{}")
@@ -267,30 +256,62 @@ object Store {
         saveStr(ctx, "rule_forms", o.toString())
     }
 
-    // ---------- 运行日志 ----------
-    /** 写入一条日志。级别按关键词自动标注：出错/失败/异常→[E]，警告/跳过→[W]，其余→[I]。 */
-    fun addLog(ctx: Context, text: String) {
-        val level = when {
-            text.contains("出错") || text.contains("失败") || text.contains("异常") -> "E"
-            text.contains("跳过") || text.contains("未启用") || text.contains("重试") -> "W"
-            else -> "I"
+    /** 读取全部规则表单快照（key 为短信原文），供备份/恢复使用 */
+    fun getRuleFormEntries(ctx: Context): Map<String, RuleForm> {
+        val raw = getStr(ctx, "rule_forms", "{}")
+        val o = try { JSONObject(raw) } catch (e: Exception) { JSONObject() }
+        val out = linkedMapOf<String, RuleForm>()
+        for (k in o.keys()) {
+            val f = o.optJSONObject(k) ?: continue
+            out[k] = RuleForm(
+                code = f.optString("code"),
+                codeKeyword = f.optString("codeKeyword"),
+                address = f.optString("address"),
+                locker = f.optString("locker"),
+                compartment = f.optString("compartment"),
+                ignore = f.optString("ignore")
+            )
         }
-        val raw = getStr(ctx, "logs", "[]")
-        val arr = try { JSONArray(raw) } catch (e: Exception) { JSONArray() }
-        arr.put(JSONObject().apply {
-            put("t", System.currentTimeMillis()); put("text", "[$level] $text")
-        })
-        while (arr.length() > 300) arr.remove(0)
-        saveStr(ctx, "logs", arr.toString())
+        return out
     }
 
-    fun getLogs(ctx: Context): List<Pair<Long, String>> {
+    // ---------- WebDAV 云端备份配置 ----------
+    fun getWebdavUrl(ctx: Context): String = getStr(ctx, "webdav_url")
+    fun getWebdavUser(ctx: Context): String = getStr(ctx, "webdav_user")
+    fun getWebdavPass(ctx: Context): String = getStr(ctx, "webdav_pass")
+    fun saveWebdavConfig(ctx: Context, url: String, user: String, pass: String) {
+        sp(ctx).edit()
+            .putString("webdav_url", url)
+            .putString("webdav_user", user)
+            .putString("webdav_pass", pass)
+            .apply()
+    }
+    fun getLastBackupTime(ctx: Context): Long = try { sp(ctx).getLong("last_backup_time", 0L) } catch (_: Exception) { 0L }
+    fun saveLastBackupTime(ctx: Context, ts: Long) = sp(ctx).edit().putLong("last_backup_time", ts).apply()
+
+    // ---------- 运行日志（对齐原版 LogEntry：时间戳 + 正文 + 版本号） ----------
+    data class LogEntry(val t: Long, val text: String, val version: String = "")
+
+    /** 写入一条业务运行日志，附带版本号（对齐原版 addLog）。 */
+    fun addLog(ctx: Context, text: String, sync: Boolean = false) {
+        val raw = getStr(ctx, "logs", "[]")
+        val arr = try { JSONArray(raw) } catch (e: Exception) { JSONArray() }
+        val ver = try { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName ?: "" } catch (_: Exception) { "" }
+        arr.put(JSONObject().apply {
+            put("t", System.currentTimeMillis()); put("text", text); put("version", ver)
+        })
+        while (arr.length() > 500) arr.remove(0)
+        val editor = sp(ctx).edit().putString("logs", arr.toString())
+        if (sync) editor.commit() else editor.apply()
+    }
+
+    fun getLogs(ctx: Context): List<LogEntry> {
         val raw = getStr(ctx, "logs", "[]")
         return try {
             val arr = JSONArray(raw)
             (0 until arr.length()).map { i ->
                 val o = arr.getJSONObject(i)
-                o.getLong("t") to o.getString("text")
+                LogEntry(o.getLong("t"), o.getString("text"), o.optString("version", ""))
             }.reversed()
         } catch (e: Exception) { emptyList() }
     }
@@ -310,15 +331,14 @@ object Store {
         sb.appendLine("Android: ${android.os.Build.VERSION.RELEASE} (API ${android.os.Build.VERSION.SDK_INT})")
         val night = ctx.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK
         sb.appendLine("主题: ${if (night == android.content.res.Configuration.UI_MODE_NIGHT_YES) "深色" else "浅色"}")
-        sb.appendLine("长辈模式: ${if (getBool(ctx, "elder", false)) "开" else "关"}")
         val dm = ctx.resources.displayMetrics
         sb.appendLine("分辨率: ${dm.widthPixels}x${dm.heightPixels} (密度 ${dm.density})")
-        val fmt = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", java.util.Locale.getDefault())
+        val fmt = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.getDefault())
         sb.appendLine("导出时间: ${fmt.format(java.util.Date())}")
         sb.appendLine("日志条数: ${getLogs(ctx).size}")
         sb.appendLine("------------------------")
-        getLogs(ctx).forEach { (t, text) ->
-            sb.appendLine("${fmt.format(java.util.Date(t))}  $text")
+        getLogs(ctx).forEach { (t, text, ver) ->
+            sb.appendLine("${if (ver.isNotBlank()) "[v$ver] " else ""}${fmt.format(java.util.Date(t))}\n$text")
         }
         return sb.toString()
     }
@@ -345,18 +365,6 @@ object Store {
     fun saveEdit(ctx: Context, id: String, edit: ParseEdit) {
         val map = getEdits(ctx).toMutableMap()
         map[id] = edit
-        val obj = JSONObject()
-        map.forEach { (k, v) ->
-            obj.put(k, JSONObject().apply {
-                put("code", v.code); put("address", v.address)
-                put("locker", v.lockerNumber); put("compartment", v.compartmentNumber)
-            })
-        }
-        saveStr(ctx, "parse_edits", obj.toString())
-    }
-
-    fun removeEdit(ctx: Context, id: String) {
-        val map = getEdits(ctx).toMutableMap(); map.remove(id)
         val obj = JSONObject()
         map.forEach { (k, v) ->
             obj.put(k, JSONObject().apply {
