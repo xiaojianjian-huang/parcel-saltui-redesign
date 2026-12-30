@@ -8,11 +8,17 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <!-- 常驻保活前台服务：Android 15+ 的 dataSync 有 6 小时后台超时，故使用无时长限制的 specialUse -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" />
+    <!-- HyperOS 澎湃小部件一键添加（私有广播，免小部件中心审核） -->
+    <uses-permission android:name="com.miui.home.launcher.permission.INSTALL_WIDGET" />
+    <uses-permission android:name="com.android.launcher.permission.INSTALL_SHORTCUT" />
 
     <queries>
+        <package android:name="com.miui.home" />
         <intent>
             <action android:name="android.intent.action.SENDTO" />
             <data android:scheme="smsto" />
@@ -31,6 +37,8 @@
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:theme="@style/Theme.Parcel">
+        <!-- MIUI/HyperOS 小部件版本号，新增或变更小部件时必须递增（只升不降） -->
+        <meta-data android:name="miuiWidgetVersion" android:value="6" />
         <activity
             android:name=".MainActivity"
             android:exported="true"
@@ -72,17 +80,31 @@
             </intent-filter>
         </receiver>
 
-        <service android:name=".service.SmsSyncService" android:exported="false" android:foregroundServiceType="dataSync|shortService" />
-
+        <!-- 通知监听服务：不在此服务上调用 startForeground，常驻通知由 ListenerKeepAliveService 持有 -->
         <service
             android:name=".service.ParcelNotificationListenerService"
             android:exported="false"
-            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"
-            android:foregroundServiceType="dataSync">
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
             <intent-filter>
                 <action android:name="android.service.notification.NotificationListenerService" />
             </intent-filter>
         </service>
+
+        <!-- 常驻保活前台服务：保持进程存活，并定期检查/恢复通知监听连接 -->
+        <service
+            android:name=".service.ListenerKeepAliveService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Keep the process alive so the notification listener stays connected and pickup-code notifications are captured" />
+        </service>
+
+        <!-- 5 分钟保活兜底闹钟 -->
+        <receiver android:name=".receiver.KeepAliveAlarmReceiver" android:exported="false" />
+
+        <!-- 仅用于切换启用状态触发 PACKAGE_CHANGED，让系统重新绑定通知监听 -->
+        <receiver android:name=".receiver.RebindTriggerReceiver" android:exported="false" android:enabled="false" />
 
         <service
             android:name=".service.NotificationAccessTileService"
@@ -95,13 +117,66 @@
             </intent-filter>
         </service>
 
+        <receiver android:name=".widget.ParcelWidget2x1" android:exported="true" android:label="取件码 · 2×1">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/parcel_widget_2x1_info" />
+        </receiver>
         <receiver android:name=".widget.ParcelWidget" android:exported="true" android:label="取件码 · 2×2">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/parcel_widget_info" />
         </receiver>
-        <receiver android:name=".widget.ParcelWidget3x2" android:exported="true" android:label="取件码 · 3×2">
+        <receiver android:name=".widget.ParcelWidget3x2" android:exported="true" android:label="取件码 · OPPO 3×2">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/parcel_widget_3x2_info" />
+        </receiver>
+        <receiver android:name=".widget.ParcelWidget3x2Std" android:exported="true" android:label="取件码 · 3×2">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/parcel_widget_3x2_std_info" />
+        </receiver>
+        <receiver android:name=".widget.ParcelWidget4x2" android:exported="true" android:label="取件码 · 4×2">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/parcel_widget_4x2_info" />
+        </receiver>
+
+        <!-- HyperOS 澎湃小部件（2×1）：仅桌面、应用图标 + 纯取件码，miuiWidget=true 标识 -->
+        <receiver android:name=".widget.MiuiWidget2x1" android:exported="false" android:label="取件码 · 澎湃2×1">
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/miui_widget_2x1_info" />
+            <meta-data android:name="miuiWidget" android:value="true" />
+            <meta-data android:name="miuiWidgetRefresh" android:value="exposure" />
+            <meta-data android:name="miuiWidgetRefreshMinInterval" android:value="10000" />
+            <intent-filter>
+                <action android:name="miui.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+        </receiver>
+
+        <!-- HyperOS 澎湃小部件（2×2）：miuiWidget=true 标识为澎湃小部件，独立于原生 2×2 组件 -->
+        <receiver android:name=".widget.MiuiWidget2x2" android:exported="false" android:label="取件码 · 澎湃2×2">
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/miui_widget_2x2_info" />
+            <meta-data android:name="miuiWidget" android:value="true" />
+            <meta-data android:name="miuiWidgetRefresh" android:value="exposure" />
+            <meta-data android:name="miuiWidgetRefreshMinInterval" android:value="10000" />
+            <intent-filter>
+                <action android:name="miui.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+        </receiver>
+
+        <!-- HyperOS 澎湃小部件（4×2）：官方规范手机支持 2×2 / 4×2 / 4×4，不支持 3×2 -->
+        <receiver android:name=".widget.MiuiWidget4x2" android:exported="false" android:label="取件码 · 澎湃4×2">
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/miui_widget_4x2_info" />
+            <meta-data android:name="miuiWidget" android:value="true" />
+            <meta-data android:name="miuiWidgetRefresh" android:value="exposure" />
+            <meta-data android:name="miuiWidgetRefreshMinInterval" android:value="10000" />
+            <intent-filter>
+                <action android:name="miui.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+        </receiver>
+
+        <!-- 三种尺寸组件完成态广播的统一接收器：后台处理，避免耦合到某一个 Provider -->
+        <receiver android:name=".widget.WidgetCompleteReceiver" android:exported="false">
+            <intent-filter><action android:name="com.parcel.redesign.WIDGET_COMPLETE" /></intent-filter>
         </receiver>
 
         <provider

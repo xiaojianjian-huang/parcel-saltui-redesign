@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 小部件 2×1（普通 2×1 与 HyperOS 澎湃 2×1 共用）：应用图标 + 纯取件码（不显示地址）。
+     所有颜色走 @color/widget_* 资源引用（values / values-night 静态反色），代码只填文本/可见性/点击，
+     不写死色值，兼容小米「缓存重建」深色切换机制。内容区左右 12dp、上下居中（18dp 图标上下各留 11dp），
+     满足小米 2×1 规范 ≥8dp 安全区；图标用无白底紧凑纸箱矢量，21dp 高（竖直居中），字号与普通组件一致为 16sp。 -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_2x1_outer"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+    <FrameLayout
+        android:id="@+id/widget_2x1_container"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@drawable/widget_background"
+        android:clickable="true"
+        android:focusable="true">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingHorizontal="12dp">
+
+            <ImageView
+                android:id="@+id/widget_2x1_icon"
+                android:layout_width="19dp"
+                android:layout_height="21dp"
+                android:layout_marginEnd="10dp"
+                android:contentDescription="应用图标"
+                android:src="@drawable/widget_icon_2x1" />
+
+            <TextView
+                android:id="@+id/widget_2x1_code"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:singleLine="true"
+                android:ellipsize="end"
+                android:textColor="@color/widget_code"
+                android:textSize="16sp"
+                android:visibility="gone" />
+        </LinearLayout>
+
+        <!-- 空态提示：覆盖整个卡片居中，颜色走 XML 资源 -->
+        <TextView
+            android:id="@+id/empty_2x1"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:gravity="center"
+            android:text="暂无待取件"
+            android:textColor="@color/widget_sub"
+            android:textSize="13sp"
+            android:visibility="gone" />
+    </FrameLayout>
+</FrameLayout>

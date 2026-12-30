@@ -1,8 +1,6 @@
 package com.parcel.redesign.data
 
 import android.content.Context
-import com.parcel.redesign.util.SmsParser
-import com.parcel.redesign.util.SmsUtil
 import java.util.Calendar
 import java.util.concurrent.atomic.AtomicLong
 
@@ -152,6 +150,20 @@ object Repository {
             parcels.sortedWith(pendingFirst.thenBy { it.address })
         }
     }
+
+    /**
+     * 按主页口径筛出所有含待取件的分组：先按 sortParcels 排地址分组，再滤掉已取件，
+     * 选「时间倒序」时组内按短信时间倒序。保留分组标题（parcel.address，可能是映射名或「N号柜」），
+     * 首页、小组件、实况岛共用，保证三处展示顺序严格一致、不因各自实现而分叉。
+     */
+    fun pendingParcels(parcels: List<ParcelData>, sortMode: String): List<ParcelData> =
+        sortParcels(parcels, sortMode).mapNotNull { parcel ->
+            val notDone = parcel.smsDataList.filterNot { it.isCompleted }
+            if (notDone.isEmpty()) null
+            else parcel.copy(smsDataList = (
+                if (sortMode == "时间倒序") notDone.sortedByDescending { it.sms.timestamp } else notDone
+            ).toMutableList())
+        }
 
     fun toggleCompleted(ctx: Context, sms: SmsModel) {
         val key = "${sms.id}_${sms.timestamp}"

@@ -44,8 +44,6 @@ import com.moriafly.salt.ui.SaltColors
 import com.moriafly.salt.ui.SaltConfigs
 import com.moriafly.salt.ui.SaltTheme
 import com.moriafly.salt.ui.UnstableSaltUiApi
-import com.parcel.redesign.NavController
-import com.parcel.redesign.SubPage
 import java.io.File
 import java.util.Calendar
 import java.util.GregorianCalendar

@@ -28,11 +28,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.moriafly.salt.ui.*
 import com.moriafly.salt.ui.screen.ScreenCard
-import com.parcel.redesign.NavController
 import com.parcel.redesign.data.LegacyData
 import com.parcel.redesign.data.ThirdPartyDefaults
 import com.parcel.redesign.service.ParcelNotificationListenerService
-import com.parcel.redesign.SubPage
 
 /** 通知监听引导与配置页（移植自原项目 UseNotificationScreen 核心功能） */
 @OptIn(UnstableSaltUiApi::class)
@@ -83,8 +81,6 @@ fun NotificationScreen(nav: NavController, context: Context) {
     }
 
     SubPage("通知取件码", nav) {
-        ItemOuterTip(text = "开启后可从第三方 App 通知与系统短信通知中自动提取取件码；所有处理均在本机完成。")
-
         ItemOuterTitle(text = "总开关")
         ScreenCard {
             ItemSwitcher(
@@ -97,9 +93,12 @@ fun NotificationScreen(nav: NavController, context: Context) {
                         if (!accessGranted) openNotificationAccess(context)
                         try { android.service.notification.NotificationListenerService.requestRebind(
                             ComponentName(context, ParcelNotificationListenerService::class.java)) } catch (_: Exception) {}
+                        // 开启总开关时拉起常驻保活服务与 5 分钟兜底闹钟
+                        com.parcel.redesign.service.ListenerKeepAliveService.start(context)
                     } else {
                         // 主开关关闭时不清空下级开关值，仅通过 enabled=mainSwitch 置灰，方便下次恢复
                         showSmsPicker = false
+                        com.parcel.redesign.service.ListenerKeepAliveService.stop(context)
                     }
                 },
                 text = "从第三方APP获取取件码",
@@ -185,8 +184,7 @@ fun NotificationScreen(nav: NavController, context: Context) {
         ItemOuterTitle(text = "保活建议")
         ScreenCard {
             Item(onClick = { openQuickSettings(context) }, text = "下拉通知栏添加「取件码」开关", sub = "点击展开通知栏，点「编辑」将「取件码」加入快捷开关")
-            Item(onClick = {}, text = "允许自启动与后台运行", sub = "在系统设置中允许本应用自启动、关联启动")
-            Item(onClick = {}, text = "刷新授权状态", sub = "点击重新检测通知读取与电池状态")
+            Item(onClick = { openAppDetails(context) }, text = "允许自启动与后台运行", sub = "在系统设置中允许本应用自启动、关联启动")
         }
         // 刷新按钮：按官方 Subtle 样式对齐（保留浅灰底 subBackground、48dp 胶囊、15sp 字号，去 1dp 描边、字由蓝改深色）
         Box(
@@ -257,6 +255,16 @@ private fun openNotificationAccess(context: Context) {
     } catch (_: Exception) {
         try { context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) {}
     }
+}
+
+/** 跳转到本应用的系统设置详情页，从中开启自启动、关联启动与后台运行权限 */
+private fun openAppDetails(context: Context) {
+    try {
+        val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+            .setData(Uri.parse("package:${context.packageName}"))
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        context.startActivity(intent)
+    } catch (_: Exception) {}
 }
 
 /** 展开下拉通知栏，引导用户把「取件码」Tile 加入快捷开关。反射失败不影响 Toast 提示。 */

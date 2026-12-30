@@ -38,16 +38,11 @@ import com.moriafly.salt.ui.dialog.BasicDialog
 import com.moriafly.salt.ui.dialog.DialogTitle
 import com.moriafly.salt.ui.dialog.YesNoDialog
 import com.moriafly.salt.ui.screen.ScreenCard
-import com.parcel.redesign.NavController
-import com.parcel.redesign.Screen
-import com.parcel.redesign.SingleLineItemEdit
-import com.parcel.redesign.SubPage
-import com.parcel.redesign.TypeScale
 import com.parcel.redesign.data.ProcessResult
 import com.parcel.redesign.data.Store
 import com.parcel.redesign.util.BackupManager
-import com.parcel.redesign.util.dateToString
-import com.parcel.redesign.util.formatCode
+import com.parcel.redesign.data.dateToString
+import com.parcel.redesign.data.formatCode
 import kotlinx.coroutines.launch
 import java.util.Calendar
 
@@ -241,7 +236,7 @@ private fun WebDavConfigDialog(
         Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
             DialogTitle("配置 WebDAV 云同步")
             Text(
-                "支持坚果云、Nextcloud、OwnCloud、NAS 等标准 WebDAV 服务。",
+                "支持坚果云、Nextcloud、OwnCloud、NAS 等标准 WebDAV 服务",
                 fontSize = 12.sp, color = colors.subText, modifier = Modifier.padding(top = 6.dp)
             )
             Spacer(modifier = Modifier.height(12.dp))
@@ -565,7 +560,7 @@ fun PickHistoryScreen(
             Column(modifier = Modifier.weight(1f).fillMaxWidth()) {
                 if (rows.isEmpty()) {
                     ScreenCard {
-                        Item(onClick = {}, text = "$year 年暂无取件记录", sub = null)
+                        Item(onClick = {}, text = "$year 年暂无取件记录", sub = null, arrowType = ItemArrowType.None)
                     }
                     Spacer(modifier = Modifier.height(24.dp))
                 } else {

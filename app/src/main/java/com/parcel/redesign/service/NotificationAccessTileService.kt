@@ -55,7 +55,10 @@ class NotificationAccessTileService : TileService() {
                 LegacyData.setMainSwitch(this, on)
                 if (on) {
                     try { android.service.notification.NotificationListenerService.requestRebind(ComponentName(this, ParcelNotificationListenerService::class.java)) } catch (_: Exception) {}
+                    ListenerKeepAliveService.start(this)
                     fixRestart()
+                } else {
+                    ListenerKeepAliveService.stop(this)
                 }
             }
             updateTileState()

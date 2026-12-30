@@ -1,0 +1,230 @@
+<?xml version="1.0" encoding="utf-8"?>
+     <!-- 标准 3×2 小组件（宽占 3 格，字号对齐 2×2，边距同 OPPO 3×2）：左右结构。左列占 1/3，顶部「+」快捷添加取件码、底部「N 件待取」，
+     与右列同样保留 (maxRows-1) 个 weight=1 弹性占位，由系统按真机实际高度 measure，
+     使「+」贴首行、「N 件待取」贴末位，显示位置固定且与右列首尾严格对齐，不依赖理论行高系数；
+     右列占 2/3，始终保留 maxRows 个行槽 + (maxRows-1) 个弹性占位，不足行槽用等高空格补齐。
+     所有文字色与勾选框均走 @color/widget_* / @drawable/ 资源引用，values / values-night 静态反色，
+     代码只填文本/可见性/点击事件，不写死色值。右列 6 个槽位，每槽含「地址行(灰·无方框)」与
+     「取件码行(黑·带方框可点击完成)」两套视图，按行类型显示其一，保持地址/取件码交替排版。
+     widget_outer_3x2 用于上下外边距（setViewPadding），widget_container_3x2 兼作背景层
+     （圆角档位由代码 setInt(setBackgroundResource) 切换，颜色始终走 @color/widget_bg），
+     二者均受 widget_outer_3x2 的上下边距约束，一起缩进。 -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_outer_3x2"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+    <LinearLayout
+        android:id="@+id/widget_container_3x2"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@drawable/widget_background"
+        android:clickable="true"
+        android:focusable="true"
+        android:orientation="horizontal"
+        android:paddingHorizontal="14dp"
+        android:paddingVertical="8dp">
+
+    <!-- 左列：占 1/3，顶部「+」快捷添加取件码、底部「N 件待取」。
+         FrameLayout 叠放使二者贴顶/贴底互不挤压；上下 padding 与右列完全一致（各 12dp），
+         于是「+」顶边与右列首行地址顶边齐平、「件待取」底边与右列末行底边齐平，
+         首尾基线由系统按真机实际高度 measure 得到，显示位置固定在首行/末位、不随记录条数变化，
+         且不依赖理论行高系数。 -->
+    <FrameLayout
+        android:layout_width="0dp"
+        android:layout_height="match_parent"
+        android:layout_weight="1"
+        android:paddingTop="12dp"
+        android:paddingBottom="12dp">
+
+        <!-- 左下角数量：数字一行、「件待取」换行一行；贴底对齐右列末行底边，距左边缘不变。 -->
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="bottom|start"
+            android:layout_marginStart="12dp"
+            android:orientation="vertical">
+
+            <TextView
+                android:id="@+id/parcel_num_3x2"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text=""
+                android:textColor="@color/widget_accent"
+                android:textSize="24sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:text="件待取"
+                android:textColor="@color/widget_sub"
+                android:textSize="12sp" />
+        </LinearLayout>
+
+        <!-- 左上角加号：点击直达添加取件码页，声明在数量块之后使其点击热区处于上层、不被遮挡。
+             贴顶对齐右列首行地址顶边，与左下「N 件待取」共用 marginStart=12dp，距左边缘不变；
+             40×32dp 仅作点击热区，文字用 top|start 贴热区左上角。 -->
+        <TextView
+            android:id="@+id/add3x2"
+            android:layout_width="40dp"
+            android:layout_height="32dp"
+            android:layout_gravity="top|start"
+            android:layout_marginStart="12dp"
+            android:gravity="top|start"
+            android:text="+"
+            android:textColor="@color/widget_accent"
+            android:textSize="24sp"
+            android:textStyle="bold"
+            android:contentDescription="添加取件码" />
+    </FrameLayout>
+
+    <!-- 右列：占 2/3，取件信息顶端对齐；上下各预留 12dp，右侧预留 paddingEnd=12dp
+         与左列内容 marginStart=12dp 对称，使右侧内容距组件右边缘 = 容器 14dp + 12dp = 26dp，
+         与左侧「+」/「N 件待取」距左边缘 26dp 一致 -->
+    <LinearLayout
+        android:layout_width="0dp"
+        android:layout_height="match_parent"
+        android:layout_weight="2"
+        android:layout_marginStart="6dp"
+        android:paddingTop="12dp"
+        android:paddingBottom="12dp"
+        android:paddingEnd="12dp"
+        android:orientation="vertical">
+
+        <!-- 槽位 1 -->
+        <TextView android:id="@+id/addr3x2_1"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:singleLine="true" android:ellipsize="end"
+            android:textColor="@color/widget_sub" android:textSize="12sp"
+            android:visibility="gone" />
+        <LinearLayout android:id="@+id/code_row3x2_1"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:orientation="horizontal" android:gravity="center_vertical" android:visibility="gone">
+            <ImageView android:id="@+id/dot3x2_1" android:layout_width="14dp" android:layout_height="14dp"
+                android:layout_marginEnd="7dp" android:src="@drawable/widget_box_hollow" android:contentDescription="标记取件完成" />
+            <TextView android:id="@+id/code3x2_1" android:layout_width="0dp" android:layout_height="wrap_content"
+                android:layout_weight="1" android:singleLine="true" android:ellipsize="end"
+                android:textColor="@color/widget_code" android:textSize="16sp" />
+        </LinearLayout>
+        <!-- 行间弹性占位：weight=1 均分剩余高度，间距由系统按真机实际高度 measure 得到 -->
+        <TextView android:id="@+id/gap3x2_1"
+            android:layout_width="match_parent" android:layout_height="0dp"
+            android:layout_weight="1" android:visibility="gone"
+            android:padding="0dp" android:minHeight="0dp" android:minWidth="0dp" />
+
+
+        <!-- 槽位 2 -->
+        <TextView android:id="@+id/addr3x2_2"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:singleLine="true" android:ellipsize="end"
+            android:textColor="@color/widget_sub" android:textSize="12sp"
+            android:visibility="gone" />
+        <LinearLayout android:id="@+id/code_row3x2_2"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:orientation="horizontal" android:gravity="center_vertical" android:visibility="gone">
+            <ImageView android:id="@+id/dot3x2_2" android:layout_width="14dp" android:layout_height="14dp"
+                android:layout_marginEnd="7dp" android:src="@drawable/widget_box_hollow" android:contentDescription="标记取件完成" />
+            <TextView android:id="@+id/code3x2_2" android:layout_width="0dp" android:layout_height="wrap_content"
+                android:layout_weight="1" android:singleLine="true" android:ellipsize="end"
+                android:textColor="@color/widget_code" android:textSize="16sp" />
+        </LinearLayout>
+        <!-- 行间弹性占位：weight=1 均分剩余高度，间距由系统按真机实际高度 measure 得到 -->
+        <TextView android:id="@+id/gap3x2_2"
+            android:layout_width="match_parent" android:layout_height="0dp"
+            android:layout_weight="1" android:visibility="gone"
+            android:padding="0dp" android:minHeight="0dp" android:minWidth="0dp" />
+
+
+        <!-- 槽位 3 -->
+        <TextView android:id="@+id/addr3x2_3"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:singleLine="true" android:ellipsize="end"
+            android:textColor="@color/widget_sub" android:textSize="12sp"
+            android:visibility="gone" />
+        <LinearLayout android:id="@+id/code_row3x2_3"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:orientation="horizontal" android:gravity="center_vertical" android:visibility="gone">
+            <ImageView android:id="@+id/dot3x2_3" android:layout_width="14dp" android:layout_height="14dp"
+                android:layout_marginEnd="7dp" android:src="@drawable/widget_box_hollow" android:contentDescription="标记取件完成" />
+            <TextView android:id="@+id/code3x2_3" android:layout_width="0dp" android:layout_height="wrap_content"
+                android:layout_weight="1" android:singleLine="true" android:ellipsize="end"
+                android:textColor="@color/widget_code" android:textSize="16sp" />
+        </LinearLayout>
+        <!-- 行间弹性占位：weight=1 均分剩余高度，间距由系统按真机实际高度 measure 得到 -->
+        <TextView android:id="@+id/gap3x2_3"
+            android:layout_width="match_parent" android:layout_height="0dp"
+            android:layout_weight="1" android:visibility="gone"
+            android:padding="0dp" android:minHeight="0dp" android:minWidth="0dp" />
+
+
+        <!-- 槽位 4 -->
+        <TextView android:id="@+id/addr3x2_4"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:singleLine="true" android:ellipsize="end"
+            android:textColor="@color/widget_sub" android:textSize="12sp"
+            android:visibility="gone" />
+        <LinearLayout android:id="@+id/code_row3x2_4"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:orientation="horizontal" android:gravity="center_vertical" android:visibility="gone">
+            <ImageView android:id="@+id/dot3x2_4" android:layout_width="14dp" android:layout_height="14dp"
+                android:layout_marginEnd="7dp" android:src="@drawable/widget_box_hollow" android:contentDescription="标记取件完成" />
+            <TextView android:id="@+id/code3x2_4" android:layout_width="0dp" android:layout_height="wrap_content"
+                android:layout_weight="1" android:singleLine="true" android:ellipsize="end"
+                android:textColor="@color/widget_code" android:textSize="16sp" />
+        </LinearLayout>
+        <!-- 行间弹性占位：weight=1 均分剩余高度，间距由系统按真机实际高度 measure 得到 -->
+        <TextView android:id="@+id/gap3x2_4"
+            android:layout_width="match_parent" android:layout_height="0dp"
+            android:layout_weight="1" android:visibility="gone"
+            android:padding="0dp" android:minHeight="0dp" android:minWidth="0dp" />
+
+
+        <!-- 槽位 5 -->
+        <TextView android:id="@+id/addr3x2_5"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:singleLine="true" android:ellipsize="end"
+            android:textColor="@color/widget_sub" android:textSize="12sp"
+            android:visibility="gone" />
+        <LinearLayout android:id="@+id/code_row3x2_5"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:orientation="horizontal" android:gravity="center_vertical" android:visibility="gone">
+            <ImageView android:id="@+id/dot3x2_5" android:layout_width="14dp" android:layout_height="14dp"
+                android:layout_marginEnd="7dp" android:src="@drawable/widget_box_hollow" android:contentDescription="标记取件完成" />
+            <TextView android:id="@+id/code3x2_5" android:layout_width="0dp" android:layout_height="wrap_content"
+                android:layout_weight="1" android:singleLine="true" android:ellipsize="end"
+                android:textColor="@color/widget_code" android:textSize="16sp" />
+        </LinearLayout>
+        <!-- 行间弹性占位：weight=1 均分剩余高度，间距由系统按真机实际高度 measure 得到 -->
+        <TextView android:id="@+id/gap3x2_5"
+            android:layout_width="match_parent" android:layout_height="0dp"
+            android:layout_weight="1" android:visibility="gone"
+            android:padding="0dp" android:minHeight="0dp" android:minWidth="0dp" />
+
+
+        <!-- 槽位 6 -->
+        <TextView android:id="@+id/addr3x2_6"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:singleLine="true" android:ellipsize="end"
+            android:textColor="@color/widget_sub" android:textSize="12sp"
+            android:visibility="gone" />
+        <LinearLayout android:id="@+id/code_row3x2_6"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:orientation="horizontal" android:gravity="center_vertical" android:visibility="gone">
+            <ImageView android:id="@+id/dot3x2_6" android:layout_width="14dp" android:layout_height="14dp"
+                android:layout_marginEnd="7dp" android:src="@drawable/widget_box_hollow" android:contentDescription="标记取件完成" />
+            <TextView android:id="@+id/code3x2_6" android:layout_width="0dp" android:layout_height="wrap_content"
+                android:layout_weight="1" android:singleLine="true" android:ellipsize="end"
+                android:textColor="@color/widget_code" android:textSize="16sp" />
+        </LinearLayout>
+
+        <!-- 空态：在右侧内容区域内水平+垂直居中 -->
+        <TextView android:id="@+id/empty3x2"
+            android:layout_width="match_parent" android:layout_height="match_parent"
+            android:gravity="center" android:text="暂无待取件"
+            android:textColor="@color/widget_sub" android:textSize="13sp"
+            android:visibility="gone" />
+        </LinearLayout>
+    </LinearLayout>
+</FrameLayout>

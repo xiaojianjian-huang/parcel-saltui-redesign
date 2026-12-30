@@ -44,7 +44,8 @@ class NotificationListenerHealthWorker(
                 val i = Intent(context, ParcelNotificationListenerService::class.java)
                 context.startService(i)
             } catch (_: Exception) {}
-            try { android.service.notification.NotificationListenerService.requestRebind(cn) } catch (_: Exception) {}
+            // 与健康检查统一：连接正常则记录检查时间，未连接则按节流/僵尸绑定自救恢复监听
+            com.parcel.redesign.service.ListenerKeepAliveService.requestRebindIfDisconnected(context, "健康检查")
         } catch (_: Exception) {}
         return Result.success()
     }

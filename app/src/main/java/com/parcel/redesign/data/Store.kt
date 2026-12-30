@@ -286,8 +286,22 @@ object Store {
             .putString("webdav_pass", pass)
             .apply()
     }
-    fun getLastBackupTime(ctx: Context): Long = try { sp(ctx).getLong("last_backup_time", 0L) } catch (_: Exception) { 0L }
-    fun saveLastBackupTime(ctx: Context, ts: Long) = sp(ctx).edit().putLong("last_backup_time", ts).apply()
+    fun getLastBackupTime(ctx: Context): Long = getLong(ctx, "last_backup_time")
+    fun saveLastBackupTime(ctx: Context, ts: Long) = saveLong(ctx, "last_backup_time", ts)
+
+    fun getLong(ctx: Context, key: String, def: Long = 0L): Long =
+        try { sp(ctx).getLong(key, def) } catch (_: Exception) { def }
+    fun saveLong(ctx: Context, key: String, value: Long) = sp(ctx).edit().putLong(key, value).apply()
+
+    /** 毫秒时长格式化为「35秒 / 4分31秒 / 1小时20分 / 2天3小时」，用于保活与退出归因日志 */
+    fun formatDuration(ms: Long): String {
+        if (ms < 60_000) return "${ms / 1000}秒"
+        val minutes = ms / 60_000
+        if (minutes < 60) return "${minutes}分${(ms % 60_000) / 1000}秒"
+        val hours = minutes / 60
+        if (hours < 24) return "${hours}小时${minutes % 60}分"
+        return "${hours / 24}天${hours % 24}小时"
+    }
 
     // ---------- 运行日志（对齐原版 LogEntry：时间戳 + 正文 + 版本号） ----------
     data class LogEntry(val t: Long, val text: String, val version: String = "")

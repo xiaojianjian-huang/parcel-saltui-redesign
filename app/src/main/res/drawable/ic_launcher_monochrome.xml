@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 自适应图标单色层：纯白 + evenOdd 镂空，供 ColorOS 17 Flux / Android 主题图标统一着色。
+     遵循 OPPO 桌面要求：不含背景色块与外层圆角、纯单色 #FFFFFF、以镂空而非不透明黑块表现结构、
+     轮廓位于 108 画布中央 66dp 安全区内（x 27.232~80.768、y 24.258~83.742）。 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="
+        M54.000,24.258 L80.768,39.129 L80.768,68.871 L54.000,83.742 L27.232,68.871 L27.232,39.129 Z
+        M36.601,33.924 L44.631,29.463 L71.399,44.334 L63.369,48.795 Z
+        M52.500,56.200 L55.500,56.200 L55.500,80.800 L52.500,80.800 Z" />
+</vector>

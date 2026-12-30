@@ -1,8 +1,6 @@
-package com.parcel.redesign.util
+package com.parcel.redesign.data
 
 import android.content.Context
-import com.parcel.redesign.data.LegacyData
-import com.parcel.redesign.data.Store
 
 /** 从持久化规则加载解析器（对齐原项目 loadCustomRulesToParser），合并两个数据源 */
 fun loadCustomRulesToParser(context: Context, parser: SmsParser) {
@@ -19,4 +17,3 @@ fun loadCustomRulesToParser(context: Context, parser: SmsParser) {
 }
 
 /** 全局广播 action：自定义短信已添加，用于刷新 UI 与小部件 */
-const val ACTION_CUSTOM_SMS_ADDED = "com.parcel.redesign.CUSTOM_SMS_ADDED"

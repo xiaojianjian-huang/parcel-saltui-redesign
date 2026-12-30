@@ -1,6 +1,5 @@
-package com.parcel.redesign.util
+package com.parcel.redesign.data
 
-import com.parcel.redesign.data.ParseResult
 import java.util.regex.Matcher
 import java.util.regex.Pattern
 

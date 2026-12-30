@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- HyperOS 澎湃小部件 2×1：官方规范 2 格宽 110dp / 1 格高 40dp，仅桌面使用，
+     关闭系统定时刷新、不可缩放；预览图与其他组件统一 -->
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:minWidth="110dp"
+    android:minHeight="40dp"
+    android:updatePeriodMillis="0"
+    android:initialLayout="@layout/widget_layout_2x1"
+    android:previewImage="@drawable/widget_preview"
+    android:resizeMode="none"
+    android:widgetCategory="home_screen" />

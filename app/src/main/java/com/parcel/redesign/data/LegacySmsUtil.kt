@@ -1,4 +1,4 @@
-package com.parcel.redesign.util
+package com.parcel.redesign.data
 
 import android.content.Context
 import android.provider.Telephony

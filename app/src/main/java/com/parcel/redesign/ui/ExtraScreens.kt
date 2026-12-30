@@ -32,14 +32,6 @@ import com.moriafly.salt.ui.popup.PopupActionMenu
 import com.moriafly.salt.ui.popup.popupMenuAnchor
 import com.moriafly.salt.ui.popup.rememberPopupMenuAnchor
 import com.moriafly.salt.ui.screen.ScreenCard
-import com.parcel.redesign.NavController
-import com.parcel.redesign.ClipboardPasteDialog
-import com.parcel.redesign.ImeAwareInputDialog
-import com.parcel.redesign.readClipboardText
-import com.parcel.redesign.LabeledEdit
-import com.parcel.redesign.LocalPageScrollState
-import com.parcel.redesign.SingleLineItemEdit
-import com.parcel.redesign.SubPage
 import com.parcel.redesign.data.LegacyData
 import com.parcel.redesign.data.Repository
 import com.parcel.redesign.data.RuleForm
@@ -318,10 +310,6 @@ fun AddRuleScreen(
             )
         }
     }) {
-        ItemOuterTip(text = if (isEdit)
-            "已带入原短信原文与原来填写的数据，可在此基础上修改；点「保存修改」生效，点「取消」放弃。"
-        else
-            "短信原文自动带入，可粘贴短信识别或直接填写；只有点「添加规则」后才会写入。")
         ItemOuterTitle(text = "短信原文")
         ScreenCard {
             LabeledEdit(

@@ -8,7 +8,6 @@ import android.os.Build
 import androidx.core.app.NotificationManagerCompat
 import com.parcel.redesign.data.LegacyData
 import com.parcel.redesign.service.ParcelNotificationListenerService
-import com.parcel.redesign.widget.WidgetRefresher
 import com.parcel.redesign.worker.NotificationListenerHealthWorker
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.PeriodicWorkRequestBuilder
@@ -32,13 +31,7 @@ class BootReceiver : BroadcastReceiver() {
                 kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
                     try {
                         // IO 线程只读一次数据，同时刷小组件与实况岛；避免主线程同步读短信阻塞开机
-                        val result = com.parcel.redesign.data.Repository.loadProcessResult(context)
-                        WidgetRefresher.refreshFromResult(context, result)
-                        if (com.parcel.redesign.util.LiveUpdateManager.isEnabled(context)) {
-                            com.parcel.redesign.util.LiveUpdateManager.syncFromData(
-                                context, result.parcels, com.parcel.redesign.util.LiveUpdateManager.getSortMode(context)
-                            )
-                        }
+                        com.parcel.redesign.util.DataSyncManager.syncNow(context, "开机恢复")
                     } catch (_: Exception) {
                     } finally {
                         pendingBoot.finish()
@@ -47,6 +40,11 @@ class BootReceiver : BroadcastReceiver() {
             } catch (_: Exception) {}
 
             if (!NotificationManagerCompat.getEnabledListenerPackages(context).contains(context.packageName)) return
+
+            // 开机/升级完成是系统豁免的前台服务启动时机，立即拉起保活服务保持进程存活
+            if (LegacyData.getMainSwitch(context)) {
+                com.parcel.redesign.service.ListenerKeepAliveService.start(context)
+            }
 
             try {
                 val i = Intent(context, ParcelNotificationListenerService::class.java)

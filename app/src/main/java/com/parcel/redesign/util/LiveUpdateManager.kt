@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import com.parcel.redesign.MainActivity
 import com.parcel.redesign.R
+import com.parcel.redesign.data.formatCode
 import com.parcel.redesign.data.ParcelData
 import com.parcel.redesign.data.Repository
 import com.parcel.redesign.data.Store
@@ -235,10 +236,7 @@ object LiveUpdateManager {
             schedulePeriodAlarms(context)
             return
         }
-        val pending = Repository.sortParcels(parcels, sortMode).flatMap { group ->
-            val notDone = group.smsDataList.filterNot { it.isCompleted }
-            if (sortMode == "时间倒序") notDone.sortedByDescending { it.sms.timestamp } else notDone
-        }
+        val pending = Repository.pendingParcels(parcels, sortMode).flatMap { it.smsDataList }
         // 时段内但无待取件：下岛但保留闹钟，等待下一边界自动重算（保持每日循环）
         if (pending.isEmpty()) { cancelNotification(context); schedulePeriodAlarms(context); return }
 
@@ -289,12 +287,12 @@ object LiveUpdateManager {
         if (singleAddr) {
             title = "${pending.size} 件待取 · ${allAddrs.first()}"
             // 纯取件码：整串保头截断（数字在前，砍尾部）
-            codes = twoCols(shown.map { com.parcel.redesign.util.formatCode(it.code) })
+            codes = twoCols(shown.map { formatCode(it.code) })
         } else {
             title = "${pending.size} 件待取"
             // 多地址：取件码·地址。保住取件码，把地址压到剩余预算内，超长地址被二次截断加 …
             codes = twoCols(shown.map { item ->
-                val code = com.parcel.redesign.util.formatCode(item.code)
+                val code = formatCode(item.code)
                 val addr = shortAddr(item.address)
                 val codeW = dispWidth(code)
                 val addrBudget = colBudget - codeW - 1 // 1 给分隔符「·」

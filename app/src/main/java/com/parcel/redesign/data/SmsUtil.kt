@@ -1,8 +1,7 @@
-package com.parcel.redesign.util
+package com.parcel.redesign.data
 
 import android.content.Context
 import android.provider.Telephony
-import com.parcel.redesign.data.SmsModel
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -28,7 +27,7 @@ object SmsUtil {
                 }
             }
         } catch (e: Exception) {
-            try { com.parcel.redesign.data.Store.addLog(context, "读取短信失败: ${e.message}") } catch (_: Exception) {}
+            try { Store.addLog(context, "读取短信失败: ${e.message}") } catch (_: Exception) {}
         }
         return result
     }
@@ -52,4 +51,11 @@ fun formatCode(code: String): String = code.split(",").joinToString(", ") { part
     val t = part.trim()
     val digits = t.filter { it.isDigit() }
     if (digits.length >= 8 && digits.length == t.length) digits.chunked(4).joinToString(" ") else t
+}
+
+/** 取件码 + 柜号显示文本：有柜机号时拼为「取件码·N柜」（直接显示 N柜，不显示 N号柜），小组件使用 */
+fun formatCodeWithLocker(code: String, lockerNumber: String): String {
+    val formatted = formatCode(code)
+    val locker = lockerNumber.trim().removeSuffix("号柜").removeSuffix("柜").removeSuffix("号")
+    return if (locker.isNotEmpty()) "$formatted·${locker}柜" else formatted
 }

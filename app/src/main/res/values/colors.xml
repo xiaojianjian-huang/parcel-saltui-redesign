@@ -6,7 +6,7 @@
     <color name="splash_bg">#FFFFFFFF</color>
     <color name="color999">#FF8A8A8E</color>
     <color name="purple_500">#FF0470E6</color>
-    <!-- 启动图标：原研哉 · 原生牛皮纸箱（白色底，取自 pickupcode 默认图标） -->
+    <!-- 启动图标背景：恒白底，不随系统暗色模式切换；仅在桌面「暗色显示 / 调暗图标」开启时由桌面系统级压暗 -->
     <color name="launcher_icon_bg">#FFFFFFFF</color>
     <color name="launcher_icon_fg">#FF1C1F23</color>
     <!-- 小组件配色（浅色，对齐 shareven/parcel 原项目）：白底 / 紫数字 / 灰标签·地址 / 黑取件码 -->
@@ -16,7 +16,7 @@
     <color name="widget_code">#FF000000</color>
     <!-- 3×2 小组件方形勾选框边框 -->
     <color name="widget_check">#FF8A8A8E</color>
-    <!-- 3×2 小组件圆圈：实心待取 / 空心已完成 -->
-    <color name="widget_dot_filled">#FF6200EE</color>
-    <color name="widget_dot_hollow">#FFB388FF</color>
+    <!-- 4×2 小组件最右侧滞留时长：普通灰 / 超 2 天橘黄警示 -->
+    <color name="widget_stay">#FF666666</color>
+    <color name="widget_stay_over">#FFE65100</color>
 </resources>

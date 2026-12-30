@@ -1,55 +1,193 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 2×2 小组件：FrameLayout 覆盖结构。数量行固定在顶部（有数据时含地址/取件码）；
-     空态提示覆盖整个卡片并引力居中于视觉正中，同时保留顶部「0 件待取」数量行。 -->
+<!-- 2×2 小组件：所有文字色走 @color/widget_* 资源引用，values / values-night 静态反色，
+     代码只填文本/可见性/字号/点击事件，不写死色值，保证跨 ROM（含小米缓存重建）切深色可靠反色。
+     顶部「N 件待取」，下方按「地址行(灰) / 取件码行(黑·点击直接标记取件完成)」交替平铺，
+     相同地址只出现一次，最多 6 个槽位；每槽两套视图按行类型显示其一。
+     widget_outer 用于上下外边距（setViewPadding），widget_container 兼作背景层
+     （圆角档位由代码 setInt(setBackgroundResource) 切换，颜色始终走 @color/widget_bg），
+     二者均受 widget_outer 的上下边距约束，一起缩进；widget_container 同时保留 14dp/8dp 内边距与点击。
+     普通 2×2 与 HyperOS 澎湃 2×2 共用本布局，仅外观自定义是否应用有区别。 -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:id="@+id/widget_container"
+    android:id="@+id/widget_outer"
     android:layout_width="match_parent"
-    android:layout_height="match_parent"
-    android:background="@drawable/widget_background"
-    android:clickable="true"
-    android:focusable="true"
-    android:paddingHorizontal="14dp"
-    android:paddingVertical="8dp">
+    android:layout_height="match_parent">
 
-    <!-- 数量行 + 明细行：数量行独立，便于单独控制「件待取」到第一个地址的间距（3dp） -->
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_gravity="top"
-        android:orientation="vertical">
-
-        <!-- 数量行：始终是「N 件待取」（空态为「0 件待取」） -->
-        <TextView
-            android:id="@+id/widget_num_line"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:ellipsize="none"
-            android:singleLine="false"
-            android:text=""
-            android:textSize="16sp" />
-
-        <!-- 地址/取件码明细：与数量行间距 3dp，明细内部行距由 lineSpacingExtra 统一控制 -->
-        <TextView
-            android:id="@+id/widget_content_all"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="3dp"
-            android:ellipsize="none"
-            android:lineSpacingExtra="2dp"
-            android:singleLine="false"
-            android:text=""
-            android:textColor="@color/widget_code"
-            android:textSize="16sp" />
-    </LinearLayout>
-
-    <!-- 空态提示：覆盖整个卡片区域，居中于视觉正中；顶部数量行仍保留 -->
-    <TextView
-        android:id="@+id/empty_2x2"
+    <FrameLayout
+        android:id="@+id/widget_container"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:gravity="center"
-        android:text="暂无待取件"
-        android:textColor="@color/widget_sub"
-        android:textSize="13sp"
-        android:visibility="gone" />
+        android:background="@drawable/widget_background"
+        android:clickable="true"
+        android:focusable="true"
+        android:paddingHorizontal="14dp"
+        android:paddingVertical="8dp">
+
+        <!-- 行区撑满容器：始终保留 maxRows 个行槽 + (maxRows-1) 个 layout_weight=1 弹性占位，
+             不足行槽用等高空格补齐，系统按真机实际高度 measure 均分出满载间距，所有记录下一致，
+             不依赖理论行高系数，兼容 ColorOS 对齐图标的等比缩放 -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:orientation="vertical">
+
+            <!-- 数量行：数字与单位分色，均走 XML 资源 -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:baselineAligned="true">
+
+                <TextView
+                    android:id="@+id/widget_num"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text=""
+                    android:textColor="@color/widget_accent"
+                    android:textSize="24sp" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="2dp"
+                    android:text="件待取"
+                    android:textColor="@color/widget_sub"
+                    android:textSize="12sp" />
+            </LinearLayout>
+
+            <!-- 行槽 ×6：地址行(灰·无点击) 与 取件码行(黑·点击直接取件) 二选一 -->
+            <!-- 首个行槽与「N 件待取」之间留 4dp 间距，避免贴死（该间距已计入 WidgetRefresher 的 headerDp 预算） -->
+            <LinearLayout
+                android:id="@+id/widget_slot_1"
+                android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:orientation="vertical">
+                <TextView android:id="@+id/widget_addr_1"
+                    android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:singleLine="true" android:ellipsize="end"
+                    android:textColor="@color/widget_sub" android:textSize="12sp"
+                    android:visibility="gone" />
+                <TextView android:id="@+id/widget_code_1"
+                    android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:singleLine="true" android:ellipsize="end"
+                    android:textColor="@color/widget_code" android:textSize="16sp"
+                    android:visibility="gone" />
+            </LinearLayout>
+            <TextView android:id="@+id/widget_gap_1"
+                android:layout_width="match_parent" android:layout_height="0dp"
+                android:layout_weight="1" android:visibility="gone"
+                android:padding="0dp" android:minHeight="0dp" android:minWidth="0dp" />
+
+
+            <LinearLayout
+                android:id="@+id/widget_slot_2"
+                android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:orientation="vertical">
+                <TextView android:id="@+id/widget_addr_2"
+                    android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:singleLine="true" android:ellipsize="end"
+                    android:textColor="@color/widget_sub" android:textSize="12sp"
+                    android:visibility="gone" />
+                <TextView android:id="@+id/widget_code_2"
+                    android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:singleLine="true" android:ellipsize="end"
+                    android:textColor="@color/widget_code" android:textSize="16sp"
+                    android:visibility="gone" />
+            </LinearLayout>
+            <TextView android:id="@+id/widget_gap_2"
+                android:layout_width="match_parent" android:layout_height="0dp"
+                android:layout_weight="1" android:visibility="gone"
+                android:padding="0dp" android:minHeight="0dp" android:minWidth="0dp" />
+
+
+            <LinearLayout
+                android:id="@+id/widget_slot_3"
+                android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:orientation="vertical">
+                <TextView android:id="@+id/widget_addr_3"
+                    android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:singleLine="true" android:ellipsize="end"
+                    android:textColor="@color/widget_sub" android:textSize="12sp"
+                    android:visibility="gone" />
+                <TextView android:id="@+id/widget_code_3"
+                    android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:singleLine="true" android:ellipsize="end"
+                    android:textColor="@color/widget_code" android:textSize="16sp"
+                    android:visibility="gone" />
+            </LinearLayout>
+            <TextView android:id="@+id/widget_gap_3"
+                android:layout_width="match_parent" android:layout_height="0dp"
+                android:layout_weight="1" android:visibility="gone"
+                android:padding="0dp" android:minHeight="0dp" android:minWidth="0dp" />
+
+
+            <LinearLayout
+                android:id="@+id/widget_slot_4"
+                android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:orientation="vertical">
+                <TextView android:id="@+id/widget_addr_4"
+                    android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:singleLine="true" android:ellipsize="end"
+                    android:textColor="@color/widget_sub" android:textSize="12sp"
+                    android:visibility="gone" />
+                <TextView android:id="@+id/widget_code_4"
+                    android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:singleLine="true" android:ellipsize="end"
+                    android:textColor="@color/widget_code" android:textSize="16sp"
+                    android:visibility="gone" />
+            </LinearLayout>
+            <TextView android:id="@+id/widget_gap_4"
+                android:layout_width="match_parent" android:layout_height="0dp"
+                android:layout_weight="1" android:visibility="gone"
+                android:padding="0dp" android:minHeight="0dp" android:minWidth="0dp" />
+
+
+            <LinearLayout
+                android:id="@+id/widget_slot_5"
+                android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:orientation="vertical">
+                <TextView android:id="@+id/widget_addr_5"
+                    android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:singleLine="true" android:ellipsize="end"
+                    android:textColor="@color/widget_sub" android:textSize="12sp"
+                    android:visibility="gone" />
+                <TextView android:id="@+id/widget_code_5"
+                    android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:singleLine="true" android:ellipsize="end"
+                    android:textColor="@color/widget_code" android:textSize="16sp"
+                    android:visibility="gone" />
+            </LinearLayout>
+            <TextView android:id="@+id/widget_gap_5"
+                android:layout_width="match_parent" android:layout_height="0dp"
+                android:layout_weight="1" android:visibility="gone"
+                android:padding="0dp" android:minHeight="0dp" android:minWidth="0dp" />
+
+
+            <LinearLayout
+                android:id="@+id/widget_slot_6"
+                android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:orientation="vertical">
+                <TextView android:id="@+id/widget_addr_6"
+                    android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:singleLine="true" android:ellipsize="end"
+                    android:textColor="@color/widget_sub" android:textSize="12sp"
+                    android:visibility="gone" />
+                <TextView android:id="@+id/widget_code_6"
+                    android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:singleLine="true" android:ellipsize="end"
+                    android:textColor="@color/widget_code" android:textSize="16sp"
+                    android:visibility="gone" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- 空态提示：覆盖整个卡片居中，颜色走 XML 资源 -->
+        <TextView
+            android:id="@+id/empty_2x2"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:gravity="center"
+            android:text="暂无待取件"
+            android:textColor="@color/widget_sub"
+            android:textSize="13sp"
+            android:visibility="gone" />
+    </FrameLayout>
 </FrameLayout>
