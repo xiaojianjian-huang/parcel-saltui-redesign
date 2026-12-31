@@ -17,6 +17,7 @@ import com.parcel.redesign.data.*
 import com.parcel.redesign.service.ParcelNotificationListenerService
 import com.parcel.redesign.util.*
 import com.parcel.redesign.util.checkSmsPermission
+import com.parcel.redesign.widget.WidgetRefresher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -60,6 +61,8 @@ class MainActivity : ComponentActivity() {
     /** 已写入 _result 的全量结果版本号，用于判断后台缓存是否更新 */
     var appliedResultVersion: Long = 0L
         private set
+    /** 进程启动后首次回前台：按当前外观设置强制重绘一次小组件（开机后桌面恢复完可能被默认样式覆盖） */
+    private var firstResumeRedrawn = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -121,6 +124,12 @@ class MainActivity : ComponentActivity() {
         // 走统一同步（首页 + 小组件 + 岛一起刷新）；指纹无变化则零开销，不影响秒开。
         lifecycleScope.launch(Dispatchers.IO) {
             try {
+                if (!firstResumeRedrawn) {
+                    firstResumeRedrawn = true
+                    // 复用内存缓存、不读短信；强制按当前圆角/边距重绘所有组件，
+                    // 修复重启开机后桌面恢复小组件时把外观重置为默认样式的问题
+                    WidgetRefresher.redrawCached(applicationContext)
+                }
                 // 回前台补扫通知栏：进程被冻结时绑定还在、但通知回调可能没送达，补扫可覆盖这类空窗
                 ParcelNotificationListenerService.rescanNotifications()
                 if (SmsFingerprint.consumeChange(applicationContext)) {

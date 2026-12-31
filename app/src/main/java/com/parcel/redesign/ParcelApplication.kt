@@ -78,9 +78,9 @@ class ParcelApplication : Application() {
             val observer = object : ContentObserver(handler) {
                 override fun onChange(selfChange: Boolean) {
                     super.onChange(selfChange)
-                    // 600ms 合并同一条短信入库引发的多次 onChange，避免重复全量读库
+                    // 1500ms 合并同一条短信入库引发的多次 onChange（部分 ROM 会连续间隔 1~2 秒通知）
                     handler.removeCallbacks(syncRunnable)
-                    handler.postDelayed(syncRunnable, 600L)
+                    handler.postDelayed(syncRunnable, 1500L)
                 }
             }
             // 同时监听 content://sms 与 content://sms/inbox：

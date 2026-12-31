@@ -6,8 +6,8 @@ plugins {
 
 // 每次交付递增 versionCode，避免系统提示「安装同一版本」；
 // APK 文件名带 V<versionCode> 便于识别，防止装错版本。
-val appVersionCode = 155
-val appVersionName = "3.51"
+val appVersionCode = 157
+val appVersionName = "3.53"
 
 android {
     namespace = "com.parcel.redesign"

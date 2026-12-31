@@ -1,13 +1,16 @@
 # Parcel 取件码 · SaltUI 重构版
 
-基于 [shareven/parcel](https://github.com/shareven/parcel) 重构的 Android 取件码工具，以 [SaltUI](https://github.com/Moriafly/SaltUI) 设计语言重新打造界面，并扩展了备份、统计、实况动态等能力。包名 `com.parcel.redesign`，可与原 App 共存。
+自动解析取件短信、监听第三方 App 通知提取取件码，按地址智能聚合；新短信与通知到达即**实时刷新**首页、桌面小组件与实况提醒，不点开 App 也能一眼看到取件码。支持多种提醒方式：**多尺寸桌面小组件、Live Update 流体云 / 小米超级岛、锁屏显示**。
+
+基于 [shareven/parcel](https://github.com/shareven/parcel) 重构，以 [SaltUI](https://github.com/Moriafly/SaltUI) 设计语言重新打造界面，并扩展了备份、统计、年度报告与实况动态等能力。包名 `com.parcel.redesign`，可与原 App 共存。
 
 ## 功能
 
 **解析与聚合**
 - 运行时申请 `READ_SMS`，移植原项目 `SmsParser` 全部规则：取件码、快递柜号（中文数字归一化）、格口、自定义与忽略关键词
 - 按地址聚合、同日去重、柜机号优先；支持地址重命名与合并，解析结果可直接编辑
-- 多来源：短信自动读取、手动粘贴添加、第三方 App 通知监听；后台收到新短信或通知时实时刷新取件码、小组件与实况动态
+- 多来源：短信自动解析、第三方 App 通知提取（快递/电商/短信 App 通知）、手动粘贴添加与手工录入
+- 实时刷新：短信广播 + 短信库监听 + 指纹轮询 + 通知监听 + 前台补扫 + 常驻保活多层兜底，新短信/通知到达即同步首页、小组件与实况；内容签名去重，避免重复刷新
 - 识别记录可查看解析成功与失败的短信，并从失败短信一键添加解析规则
 
 **取件与分享**
@@ -16,8 +19,8 @@
 - 电商取件码一键跳转拼多多 / 淘宝
 
 **桌面与实况**
-- 2×2 / 3×2 桌面小组件，取件码排序跟随主页，配色字号跟随系统深浅色
-- 状态栏实况动态（Android 16/17 实时动态）：在状态栏岛/胶囊显示取件码，支持「有件常驻 / 每日定时」及自定义上岛时段
+- 2×1 / 2×2 / 3×2 / 4×2 桌面小组件，取件码排序跟随主页，配色字号跟随系统深浅色；圆角与上下边距按类型自定义，HyperOS 澎湃小组件支持应用内一键添加（免上架应用商店）
+- 状态栏实况动态（Android 16/17 实时动态 / OPPO 流体云、小米超级岛）与锁屏显示：在状态栏岛、胶囊与锁屏显示取件码，支持「有件常驻 / 每日定时」及自定义上岛时段
 
 **统计与备份**
 - 本地备份与恢复；WebDAV 云端备份与恢复（自定义地址映射与自定义规则，不含系统短信）
@@ -43,7 +46,7 @@
 
 ```bash
 ./gradlew assembleDebug
-# 产物：app/build/outputs/apk/debug/app-debug.apk
+# 产物：app/build/outputs/apk/debug/parcel-redesign-V<versionCode>-debug.apk
 ```
 
 首次启动申请短信权限；拒绝后仍可手动添加取件信息。最新版本 APK 见 [Releases](https://github.com/xiaojianjian-huang/parcel-saltui-redesign/releases)。
@@ -55,9 +58,9 @@ app/src/main/java/com/parcel/redesign/
 ├── MainActivity.kt              # 首页、设置与导航（SaltUI 组件）
 ├── ui/                          # 数据备份、历史统计、年度报告、通知等页面
 ├── data/                        # 数据模型、SharedPreferences、聚合与仓库
-├── util/                        # 短信解析器、备份、实况动态、图标启动器
-├── service/                     # 短信同步、通知监听、快捷开关
-├── receiver/                    # 短信、开机、实况动态广播
-├── widget/                      # 2×2 / 3×2 桌面小组件与刷新
+├── util/                        # 数据同步、短信指纹、备份、实况动态、图标启动器
+├── service/                     # 通知监听、常驻保活、快捷开关
+├── receiver/                    # 短信、开机、保活闹钟、实况动态广播
+├── widget/                      # 2×1 / 2×2 / 3×2 / 4×2 与澎湃小组件、外观配置与刷新
 └── worker/                      # 通知监听健康巡检
 ```
