@@ -1,8 +1,6 @@
 # Parcel 取件码 · SaltUI 重构版
 
-基于 [shareven/parcel](https://github.com/shareven/parcel) 重构的 Android 取件码工具，以 [SaltUI](https://github.com/Moriafly/SaltUI) 设计语言重新打造界面，并扩展了备份、统计、实况动态等能力。包名 `com.parcel.redesign`，可与原 App 共存。
-
-自动解析取件短信、监听第三方 App 通知提取取件码，按地址智能聚合；新短信与通知到达即**实时刷新**首页、桌面小组件与实况提醒，不点开 App 也能一眼看到取件码。支持多种提醒方式：**多尺寸桌面小组件、Live Update 流体云 / 小米超级岛、锁屏显示**。
+基于 [shareven/parcel](https://github.com/shareven/parcel) 重构、以 [SaltUI](https://github.com/Moriafly/SaltUI) 设计语言重新打造的 Android 取件码工具（包名 `com.parcel.redesign`，可与原 App 共存）：自动解析取件短信、监听第三方 App 通知提取取件码并按地址聚合，新消息到达即**实时刷新**首页、小组件与实况提醒；支持**多尺寸桌面小组件、Live Update 流体云 / 小米超级岛、锁屏显示**，并扩展了本地与 WebDAV 备份、统计与年度报告，数据全在本机处理。
 
 ## 功能
 
